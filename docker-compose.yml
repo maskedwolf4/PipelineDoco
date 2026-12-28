@@ -1,0 +1,24 @@
+name: pipelinedoco
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      # Local-only credentials. Keep in step with POSTGRES_URL in .env.example.
+      POSTGRES_USER: doco
+      POSTGRES_PASSWORD: doco
+      POSTGRES_DB: pipelinedoco
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    mem_limit: 512m
+    healthcheck:
+      # Over TCP: the temporary server used during first-time init listens on the socket only.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "doco", "-d", "pipelinedoco"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  postgres_data:

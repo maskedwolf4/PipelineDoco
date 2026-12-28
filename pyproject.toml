@@ -1,0 +1,49 @@
+[project]
+name = "pipelinedoco"
+version = "0.1.0"
+description = "A self-healing data pipeline: detects failures, tests a fix on copied data and opens a pull request."
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "dbt-core",
+    "dbt-duckdb",
+    "duckdb",
+    "psycopg[binary]",
+    "pydantic>=2",
+    "python-dotenv",
+    "typer",
+]
+
+[project.scripts]
+doco = "pipelinedoco.entrypoints.cli:main"
+
+[dependency-groups]
+dev = ["mypy", "pytest", "ruff"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/pipelinedoco"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+extend-exclude = ["web", "infra"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "S", "SIM", "RUF"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S"]
+"scripts/phase_check.py" = ["ALL"]  # protected file, owner only
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+plugins = ["pydantic.mypy"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--strict-markers"
+markers = ["live: needs a real external service, skipped by make check"]
