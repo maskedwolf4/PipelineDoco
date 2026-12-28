@@ -536,3 +536,13 @@ def save_attempt(
 - `FileChange` lives in `core/contracts.py`, because `core/policies` may not import an adapter.
 - `patched_worktree(..., branch=)` works on a detached HEAD and moves the branch to the worktree's commit after the `with` block ends without an error. The branch does not exist inside the block, so the opener pushes `HEAD:refs/heads/<branch>` from inside it, or pushes the branch after it.
 - Catch `PatchError` (the patch is at fault) before `RuntimeError` (git or the repository is). `staged_changes()` can raise it too.
+
+**Model and limits, measured on the owner's account on 2026-12-28**
+
+- Model `openai/gpt-oss-120b`, $0.33 in and $0.71 out per million tokens. Strict JSON schema works. No fallback model is set.
+- The account allows 8,000 tokens per minute and 100 requests per day. A request whose prompt plus `max_completion_tokens` is above 8,000 is refused every time.
+- `MAX_OUTPUT_TOKENS = 3000` in the client, not 4096. The budget check reserves the same number. Reasoning tokens count as output tokens.
+- The whole prompt stays under 4,500 tokens, counted as `len(text) / 3`. `gather` shares about 10,000 characters among all evidence and trims the longest results first. The error text, the schema diff and the failed model's SQL are never the ones dropped.
+- A reply cut off by the limit (`finish_reason` is `length`) raises `InvalidReply` and is charged.
+- A 429 carries `retry-after`. The client waits for it, up to 60 seconds, before it gives up.
+- Live tests are cheap in money but not in requests: one heal is at least two calls.

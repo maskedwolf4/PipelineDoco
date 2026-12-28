@@ -4,10 +4,12 @@ Only you can do these. The lead adds to this list as work goes on. Results so fa
 
 ## Needed before live cases can run
 
-1. **LLM access.** Blocks P2-2, P2-3, P2-6, P3-7, P3-8, P4-2 (prompted model), P4-7 and P5-2.
-   In `.env`, set `GROQ_API_KEY` and `LLM_PRIMARY_MODEL`, then set a spending limit in the provider's console.
-   Pick a model that supports strict JSON schema output, and note its price per million input and output tokens: the budget limit needs both.
-   Optional fallback: `LLM_FALLBACK_MODEL` and `AWS_REGION`, with AWS credentials that may call Bedrock.
+1. **LLM access: done for phase 2.** The key works, and the lead set the model and its prices in `.env` (D25).
+   - Set a spending limit in Groq's console, as a second line of defence behind the budget in `.env`.
+   - **Before phase 3:** the account allows 100 requests a day and 8,000 tokens a minute. One dev eval has 37 cases and needs at least
+     two requests for most of them, and phase 3 runs it with and without RAG. That does not fit in a day, so upgrade to Groq's
+     Developer plan first.
+   - Optional fallback: `LLM_FALLBACK_MODEL`, its two prices and `AWS_REGION`, with AWS credentials that may call Bedrock.
 2. **The `.claude/` folder.** `START_HERE.md` lists `.claude/agents/`, `.claude/skills/phase/` and `.claude/settings.json`,
    but the folder is not in this checkout. File managers hide it, so it was probably missed when copying. Without it there are
    no permission rules protecting the owner-only files, and the lead uses general-purpose agents with the role written in the brief.

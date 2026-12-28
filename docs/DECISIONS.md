@@ -30,6 +30,7 @@ One entry per choice that someone could reasonably question. Interviewers ask ab
 | D22 | The agent does not write its own SQL in Phase 2 | F01 does not need it. The tool exists and is attacked in tests, and is first used in Phase 3 | Let the model query from the start | Proposed |
 | D23 | dbt and the agent's queries run with DuckDB file and network access locked off | SQL could otherwise read `.env` or download extensions. Production gets the same lock, because a merged patch runs there | A list of forbidden function names | Proposed |
 | D24 | Token prices come from the environment, and live calls refuse to run without them | The model name comes from there too. A guessed or missing price would break the budget limit | A price table in the code | Proposed |
+| D25 | `openai/gpt-oss-120b` on Groq, without a fallback model for now | The owner asked the lead to choose. It is the strongest production model on the account that guarantees a fixed JSON format, and no shutdown is announced (checked 2026-12-28) | `gpt-oss-20b` at half the price but weaker, or `qwen3.8-27b`, a preview model with output at 5 times the price | Proposed |
 
 ## Details
 
