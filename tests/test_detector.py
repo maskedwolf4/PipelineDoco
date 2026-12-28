@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
 
+import duckdb
 import pytest
 
 from pipelinedoco import detector
@@ -131,6 +132,48 @@ def test_data_text_does_not_look_like_infrastructure() -> None:
     incident = detected(output(NodeResult(node="stg_trips", kind="model", message=message)))
 
     assert incident.failure_kind == FailureKind.MODEL_ERROR
+
+
+@pytest.mark.parametrize("sql_type", ["DOUBLE", "DECIMAL(12,2)"])
+@pytest.mark.parametrize(
+    "value",
+    [
+        "timed out",
+        "connection error",
+        "driver's timed out",
+        'driver"s timed out',
+        "' timed out '",
+        "driver's\ntimed out",
+        "Error: timed out",
+    ],
+)
+def test_quoted_value_does_not_decide_the_kind(value: str, sql_type: str) -> None:
+    """DuckDB quotes a value with ' or " depending on the type, and does not escape it."""
+    with duckdb.connect() as con, pytest.raises(duckdb.ConversionException) as error:
+        con.execute(f"select cast(v as {sql_type}) from (select ? as v)", [value]).fetchall()
+    message = f"Runtime Error in model stg_trips (models/staging/stg_trips.sql)\n  {error.value}"
+    assert value in message
+    incident = detected(output(NodeResult(node="stg_trips", kind="model", message=message)))
+
+    assert incident.failure_kind == FailureKind.MODEL_ERROR
+    assert incident.error_text == message
+
+
+def test_lock_error_in_a_dbt_traceback_gives_infrastructure() -> None:
+    """dbt reports a locked warehouse as a traceback, which has quotes before the reason."""
+    message = (
+        '  File "/venv/dbt/adapters/duckdb/environments/__init__.py", line 173, in initialize_db\n'
+        "    conn = duckdb.connect(creds.path, read_only=False, config=config)\n"
+        f"_duckdb.IOException: {LOCKED}"
+    )
+    incident = detected(output(NodeResult(node="dbt", kind="model", message=message)))
+
+    assert incident.failure_kind == FailureKind.INFRASTRUCTURE
+
+
+def test_relation_without_a_new_snapshot_is_not_in_diff() -> None:
+    """Its files are missing or unreadable, so its columns are unknown, not removed."""
+    assert diff_schemas(BASELINE, BASELINE[1:]) == {}
 
 
 def test_model_failure_wins_over_test_failure() -> None:

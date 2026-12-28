@@ -3,6 +3,7 @@
 import os
 
 import psycopg
+from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
 from pipelinedoco.core.contracts import Incident, RunOutput, SchemaSnapshot, Target
@@ -88,3 +89,9 @@ def save_run(out: RunOutput, incident: Incident | None) -> None:
                 """,
                 row,
             )
+
+
+def latest_incident() -> dict[str, object] | None:
+    """The newest incident as stored, or None when there is none yet."""
+    with connect() as con, con.cursor(row_factory=dict_row) as cur:
+        return cur.execute("select * from incidents order by created_at desc limit 1").fetchone()

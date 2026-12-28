@@ -13,9 +13,11 @@ import typer
 
 from pipelinedoco import detector
 from pipelinedoco.adapters import dbt, postgres, warehouse
-from pipelinedoco.core.contracts import Incident, Run, RunOutput, RunStatus, Target
+from pipelinedoco.core.contracts import Fault, Incident, Run, RunOutput, RunStatus, Target
+from pipelinedoco.faults import FAULTS
 
 JsonOption = Annotated[bool, typer.Option("--json", help="Print one JSON object.")]
+SeedOption = Annotated[int, typer.Option(min=1, help="Chooses what exactly breaks.")]
 
 
 def _git_sha() -> str:
@@ -83,10 +85,23 @@ def _one_line_errors() -> Iterator[None]:
 
 def _show(result: dict[str, object], as_json: bool) -> None:
     if as_json:
-        typer.echo(json.dumps(result))
+        typer.echo(json.dumps(result, default=str))  # str: timestamps
     else:
         for name, value in result.items():
             typer.echo(f"{name}: {value}")
+
+
+def _require_healthy(clean_run: Run) -> None:
+    if clean_run.status != RunStatus.HEALTHY:
+        typer.echo("The clean data did not give a healthy run", err=True)
+        raise typer.Exit(1)
+
+
+def _find_fault(name: str) -> Fault:
+    if name not in FAULTS:
+        typer.echo(f"Unknown fault {name}, choose one of: {', '.join(FAULTS)}", err=True)
+        raise typer.Exit(1)
+    return FAULTS[name]
 
 
 def reset(as_json: JsonOption = False) -> None:
@@ -94,9 +109,7 @@ def reset(as_json: JsonOption = False) -> None:
     with _one_line_errors():
         run = reset_all()
     _show({"status": run.status, "run_id": run.id}, as_json)
-    if run.status != RunStatus.HEALTHY:
-        typer.echo("The clean data did not give a healthy run", err=True)
-        raise typer.Exit(1)
+    _require_healthy(run)
 
 
 def run(target: Target = "duckdb", as_json: JsonOption = False) -> None:
@@ -115,7 +128,57 @@ def run(target: Target = "duckdb", as_json: JsonOption = False) -> None:
         raise typer.Exit(2)
 
 
+def inject(fault: str, seed: SeedOption, as_json: JsonOption = False) -> None:
+    """Apply one fault to clean landing files."""
+    chosen = _find_fault(fault)
+    with _one_line_errors():
+        applied = chosen.apply(seed)
+    _show({"fault": fault, "seed": seed, "applied": True, "details": applied.details}, as_json)
+
+
+def scenario(fault: str, seed: SeedOption, as_json: JsonOption = False) -> None:
+    """Reset, inject one fault and run. The fault stays in place."""
+    chosen = _find_fault(fault)
+    with _one_line_errors():
+        _require_healthy(reset_all())
+        chosen.apply(seed)
+        _, incident = run_once()
+    _show(
+        {
+            "fault": fault,
+            "seed": seed,
+            "incident_raised": incident is not None,
+            "incident_id": incident.id if incident else None,
+            "failure_kind": incident.failure_kind if incident else None,
+            "outcome": None,
+            "validation": "not_run",
+            "attempts": 0,
+        },
+        as_json,
+    )
+
+
+def incidents(
+    latest: Annotated[bool, typer.Option("--latest", help="Show the newest incident.")],
+    validate: Annotated[bool, typer.Option("--validate", help="List missing fields.")] = False,
+    as_json: JsonOption = False,
+) -> None:
+    """Show an incident and check that it is complete."""
+    with _one_line_errors():
+        incident = postgres.latest_incident()
+    if incident is None:
+        typer.echo("There are no incidents yet", err=True)
+        raise typer.Exit(1)
+    result: dict[str, object] = {"incident_id": incident["id"]}
+    if validate:
+        result["missing_fields"] = detector.missing_fields(incident)
+    _show(result | {"incident": incident}, as_json)
+
+
 def register(app: typer.Typer) -> None:
     """Add this area's commands to the doco app."""
     app.command()(reset)
     app.command()(run)
+    app.command()(inject)
+    app.command()(scenario)
+    app.command()(incidents)

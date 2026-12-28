@@ -91,6 +91,20 @@ def test_scenario_order_is_reset_inject_run(recorder: Recorder) -> None:
     assert recorder.calls == ["reset", "apply 3", "run"]
 
 
+def test_scenario_stops_when_the_reset_is_not_healthy(
+    recorder: Recorder, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(data, "reset_all", lambda: run(RunStatus.INCIDENT))
+
+    result = CliRunner().invoke(app, ["scenario", "F01", "--seed", "3", "--json"])
+
+    assert result.exit_code == 1
+    assert result.stdout == ""
+    [line] = result.stderr.splitlines()
+    assert "healthy" in line
+    assert recorder.calls == [], "a fault was injected on top of a broken baseline"
+
+
 @pytest.mark.parametrize("incident", [INCIDENT, None], ids=["incident", "healthy"])
 def test_scenario_exits_0_with_incident(recorder: Recorder, incident: Incident | None) -> None:
     recorder.incident = incident
