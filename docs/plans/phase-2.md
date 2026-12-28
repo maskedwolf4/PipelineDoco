@@ -484,3 +484,10 @@ PROMPTS.md asks for recorded LLM responses. None can exist yet, so every fixture
 6. OWNER_TODO needs the primary model's two price variables, a strict-mode model, and P2-7.
 
 **Skipped or not checked:** no dbt build with the hardened profile, no live provider call, none of the new packages installed; their APIs come from docs and source on GitHub, for langgraph from the main branch rather than the release tag. The first thing that could upset this plan is `test_clean_build_passes` failing with the new profile, so run it before anything else in 0b.
+
+## 6. Left over from the phase 1 verification
+
+- The file-access test must also attack `/proc/<pid>/environ`, which can hold secrets exported to `doco`.
+- Test the rollback in `load_landing`: change the trips, corrupt the zones file, and check that the old raw tables survive. The code is correct, but no test would notice if it broke.
+- A corrupt `warehouse.duckdb` is labelled `source_missing`.
+- `entrypoints/cli/__init__.py` imports a private Typer module. Check it when Typer is upgraded.
