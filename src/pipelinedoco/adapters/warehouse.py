@@ -196,6 +196,22 @@ def collect_metrics(db_path: Path, run_id: str) -> list[Metric]:
                             service_zone::varchar) % 1000000007)
             from main.dim_zones
             union all
+            -- The daily numbers skip empty values and the time of day, these two do not.
+            -- Hashes, because a sum of plain dates is too large to show a small change in one row.
+            select model, metric, null, value
+            from (
+                select 'fct_daily_revenue' as model, count(*)::double as row_count,
+                       coalesce(sum(hash(trip_date::timestamp) % 1000000007), 0)::double as date_sum
+                from main.fct_daily_revenue
+                union all
+                select 'fct_zone_demand', count(*),
+                       coalesce(sum(hash(trip_date::timestamp) % 1000000007), 0)
+                from main.fct_zone_demand
+                union all
+                select 'dim_zones', count(*), null
+                from main.dim_zones
+            ) unpivot (value for metric in (row_count, date_sum))
+            union all
             select 'stg_trips', 'median_fare', pickup_date, median(fare_amount)
             from main.stg_trips
             group by pickup_date

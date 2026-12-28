@@ -209,6 +209,8 @@ def test_metrics_skip_raw_fare_when_column_is_gone(
         *(("fct_daily_revenue", column) for column in DAILY_TOTALS),
         ("fct_zone_demand", "checksum"),
         ("dim_zones", "checksum"),
+        *((model, "row_count") for model in ("fct_daily_revenue", "fct_zone_demand", "dim_zones")),
+        *((model, "date_sum") for model in ("fct_daily_revenue", "fct_zone_demand")),
         ("stg_trips", "median_fare"),
         *(("stg_trips", f"hour_share_{hour:02}") for hour in range(24)),
     }
@@ -241,8 +243,8 @@ def test_metrics_see_every_mart_column(clean_build: CleanBuild, tmp_path: Path) 
     }
     every_day = set(warehouse.BATCH_DAYS)
     assert days == {
-        "fct_daily_revenue": every_day,
-        "fct_zone_demand": every_day,
+        "fct_daily_revenue": every_day | {None},
+        "fct_zone_demand": every_day | {None},
         "dim_zones": {None},
     }
 
@@ -257,6 +259,9 @@ def test_metrics_see_every_mart_column(clean_build: CleanBuild, tmp_path: Path) 
         changed = {key[:2] for key, _ in before.items() ^ after.items()}
         before = after
 
+        if column == "trip_date":
+            assert (table, "date_sum") in changed
+            changed.remove((table, "date_sum"))
         if table != "fct_daily_revenue":
             assert changed == {(table, "checksum")}, column
         elif column in DAILY_TOTALS:
@@ -283,9 +288,9 @@ def test_metrics_see_swapped_zones(clean_build: CleanBuild, tmp_path: Path) -> N
         )
     after = mart_metrics(db_path)
 
-    assert {key[:2] for key, _ in before.items() ^ after.items()} == {
-        ("fct_zone_demand", "checksum")
-    }
+    changed = {key[:2] for key, _ in before.items() ^ after.items()}
+    assert ("fct_zone_demand", "checksum") in changed
+    assert {model for model, _ in changed} == {"fct_zone_demand"}
 
 
 def test_checksum_ignores_types_and_order(clean_build: CleanBuild, tmp_path: Path) -> None:
@@ -296,6 +301,7 @@ def test_checksum_ignores_types_and_order(clean_build: CleanBuild, tmp_path: Pat
     assert ("dim_zones", "checksum", None) in before
 
     with duckdb.connect(str(db_path)) as con:
+        con.execute("alter table main.fct_daily_revenue alter trip_date type timestamp")
         con.execute(
             """
             create or replace table main.fct_zone_demand as
@@ -312,3 +318,57 @@ def test_checksum_ignores_types_and_order(clean_build: CleanBuild, tmp_path: Pat
         )
 
     assert mart_metrics(db_path) == before
+
+
+NULLS = "null, null, null, null, null, null, null"
+SHIFTED = "select * replace (trip_date::timestamp + interval 12 hour as trip_date) from {t}"
+
+
+@pytest.mark.parametrize(
+    ("table", "query"),
+    [
+        ("fct_daily_revenue", f"from {{t}} union all select date '2024-02-01', {NULLS}"),
+        (
+            "fct_daily_revenue",
+            f"select * replace (trip_date::timestamp as trip_date) from {{t}} "
+            f"union all select timestamp '2024-01-03 12:00', {NULLS}",
+        ),
+        ("fct_daily_revenue", SHIFTED),
+        ("fct_zone_demand", SHIFTED),
+        (
+            "fct_zone_demand",
+            "select * replace (trip_date::timestamp + "
+            "case when rowid = 0 then interval 1 minute else interval 0 minute end as trip_date) "
+            "from {t}",
+        ),
+    ],
+    ids=["null-row-new-day", "null-row-known-day", "shifted-days", "shifted-zones", "one-row"],
+)
+def test_metrics_see_rows_and_exact_dates(
+    clean_build: CleanBuild, tmp_path: Path, table: str, query: str
+) -> None:
+    """Daily metrics skip empty values and the time of day, so these change none of them."""
+    db_path = tmp_path / clean_build.db_path.name
+    shutil.copy(clean_build.db_path, db_path)
+    before = mart_metrics(db_path)
+
+    with duckdb.connect(str(db_path)) as con:
+        con.execute(f"create or replace table main.{table} as {query.format(t=f'main.{table}')}")
+
+    assert mart_metrics(db_path) != before
+
+
+def test_empty_marts_can_be_measured(clean_build: CleanBuild, tmp_path: Path) -> None:
+    db_path = tmp_path / clean_build.db_path.name
+    shutil.copy(clean_build.db_path, db_path)
+    with duckdb.connect(str(db_path)) as con:
+        con.execute("delete from main.fct_daily_revenue")
+        con.execute("delete from main.fct_zone_demand")
+
+    metrics = mart_metrics(db_path)
+
+    for model in ("fct_daily_revenue", "fct_zone_demand"):
+        assert {key[1:]: value for key, value in metrics.items() if key[0] == model} == {
+            ("row_count", None): 0,
+            ("date_sum", None): 0,
+        }
