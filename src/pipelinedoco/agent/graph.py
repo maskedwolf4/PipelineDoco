@@ -1,9 +1,12 @@
-"""The healing graph: gather evidence, diagnose the cause, propose a patch."""
+"""The healing graph: gather evidence, diagnose, propose a patch, test it, then open or escalate.
+
+Every node may run again after a crash, so repeating one must do no harm.
+"""
 
 import difflib
 import io
 import re
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager, suppress
 from pathlib import PurePath
 from typing import Any, Literal, TypedDict
@@ -16,13 +19,26 @@ from langgraph.graph.state import CompiledStateGraph
 from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import BaseModel, ConfigDict
 
-from pipelinedoco.adapters import git, postgres
-from pipelinedoco.adapters.llm import client
+from pipelinedoco import sandbox
+from pipelinedoco.adapters import git, github, postgres
+from pipelinedoco.adapters.llm import client, tracing
 from pipelinedoco.agent import prompts
-from pipelinedoco.core.contracts import Diagnosis, Evidence, FailureKind, ValidationResult
+from pipelinedoco.core.contracts import (
+    Diagnosis,
+    Evidence,
+    FailureKind,
+    Incident,
+    LlmMode,
+    Outcome,
+    Patch,
+    PrMode,
+    ValidationResult,
+)
+from pipelinedoco.core.policies.text import mask
 from pipelinedoco.mcp_server import server
 
 MAX_EVIDENCE_CHARACTERS = 10_000  # all results together, so that the prompt fits the account limit
+BAD_SQL = "select 1 as forced_bad_patch"  # the policy accepts it, the build does not
 
 Route = Literal["fix", "escalate"]
 
@@ -31,16 +47,20 @@ class State(TypedDict, total=False):
     """Plain JSON values only: the checkpointer brings back nothing else."""
 
     incident_id: str
-    pr_mode: str
+    pr_mode: PrMode
+    llm_mode: LlmMode
     force_bad_patch: bool
+    max_attempts: int
     evidence: list[dict[str, Any]]
     route: Route
     attempt: int
-    diagnosis: dict[str, Any] | None
+    diagnosis: dict[str, Any] | None  # of this attempt
+    confidence: float  # of the last good diagnosis
     patch: str | None
     validation: dict[str, Any] | None
-    outcome: str | None
-    pr_url: str | None
+    costs: list[float]  # USD, one for each finished attempt
+    outcome: str
+    pr_url: str
 
 
 class FileEdit(BaseModel):
@@ -107,6 +127,14 @@ def _failed_reply(errors: list[str]) -> State:
     return {"patch": None, "validation": result.model_dump()}
 
 
+def _no_reply(exc: Exception) -> State:
+    """An unusable reply can be better next time. No money or no provider ends the healing."""
+    if isinstance(exc, client.InvalidReply):
+        return _failed_reply([str(exc)])
+    result = ValidationResult(status="not_run", errors=[str(exc)])
+    return {"patch": None, "validation": result.model_dump()}
+
+
 def _evidence(state: State) -> list[Evidence]:
     return [Evidence.model_validate(item) for item in state["evidence"]]
 
@@ -115,19 +143,22 @@ def diagnose(state: State) -> State:
     """Start an attempt: ask for the cause and check that it cites real evidence."""
     evidence = _evidence(state)
     attempt = state.get("attempt", 0) + 1
+    last_errors = (state.get("validation") or {}).get("errors", [])
     try:
         diagnosis = client.complete(
-            "diagnose", *prompts.diagnose(evidence), Diagnosis, state["incident_id"]
+            "diagnose", *prompts.diagnose(evidence, last_errors), Diagnosis, state["incident_id"]
         )
-    except client.InvalidReply as exc:
-        return {"attempt": attempt, "diagnosis": None, **_failed_reply([str(exc)])}
+    except (client.InvalidReply, client.BudgetExceeded, client.LlmError) as exc:
+        return {"attempt": attempt, "diagnosis": None, **_no_reply(exc)}
     cited, known = diagnosis.evidence_ids, [item.id for item in evidence]
     if not cited or not set(cited) <= set(known):
         error = f"evidence_ids is {cited}, cite at least one of {known} and no other"
         return {"attempt": attempt, "diagnosis": None, **_failed_reply([error])}
     return {
         "attempt": attempt,
-        "diagnosis": diagnosis.model_dump(),
+        # Postgres cannot store a NUL character.
+        "diagnosis": diagnosis.model_dump() | {"cause": diagnosis.cause.replace("\0", "")},
+        "confidence": diagnosis.confidence,
         # Only ever from fix to escalate, never back.
         "route": state["route"] if diagnosis.fix_in_code else "escalate",
         "patch": None,
@@ -136,7 +167,7 @@ def diagnose(state: State) -> State:
 
 
 def _after_diagnose(state: State) -> str:
-    return "propose" if state["route"] == "fix" and not state["validation"] else END
+    return "propose" if state["route"] == "fix" and not state["validation"] else "validate"
 
 
 def _edit_error(edit: FileEdit, old_text: str, model_sql: str) -> str | None:
@@ -160,6 +191,23 @@ def _diff(path: str, old_text: str, new_text: str) -> str:
 
 
 def propose(state: State) -> State:
+    """Get a patch, or replace it with a broken one when the attempt limit is being tested."""
+    update = _ask_for_patch(state)
+    stopped = (update["validation"] or {}).get("status") == "not_run"
+    if not state["force_bad_patch"] or stopped:
+        return update
+    # The failed model, or any other when a source failed: a good patch must never get through.
+    paths = [path for path in git.model_files() if path.endswith(".sql")]
+    path = next((path for path in paths if _model_sql(state).startswith(f"{path}\n")), paths[0])
+    return {"patch": _diff(path, git.show(path), BAD_SQL), "validation": None}
+
+
+def _model_sql(state: State) -> str:
+    """What the model was shown: the path of the failed model, its SQL and its tests."""
+    return next((e.content for e in _evidence(state) if e.tool == "get_model_sql"), "")
+
+
+def _ask_for_patch(state: State) -> State:
     """Ask for the new text of the files, and build the patch from it."""
     evidence = _evidence(state)
     diagnosis = Diagnosis.model_validate(state["diagnosis"])
@@ -170,11 +218,11 @@ def propose(state: State) -> State:
             ProposedEdits,
             state["incident_id"],
         )
-    except client.InvalidReply as exc:
-        return _failed_reply([str(exc)])
+    except (client.InvalidReply, client.BudgetExceeded, client.LlmError) as exc:
+        return _no_reply(exc)
 
     files = git.model_files()
-    model_sql = next((item.content for item in evidence if item.tool == "get_model_sql"), "")
+    model_sql = _model_sql(state)
     diffs: dict[str, str] = {}
     errors = [] if proposal.edits else ["The reply contains no edits"]
     for edit in proposal.edits:
@@ -193,17 +241,108 @@ def propose(state: State) -> State:
     return {"patch": "".join(diffs.values()), "validation": None}
 
 
+def _incident(state: State) -> Incident:
+    return Incident.model_validate(postgres.incident(state["incident_id"]))
+
+
+def _save_attempt(state: State) -> None:
+    diagnosis = state["diagnosis"]
+    postgres.save_attempt(
+        incident_id=state["incident_id"],
+        attempt_no=state["attempt"],
+        diagnosis=Diagnosis.model_validate(diagnosis) if diagnosis else None,
+        patch=state["patch"],
+        validation=ValidationResult.model_validate(state["validation"]),
+        cost_usd=state["costs"][-1],
+        trace_id=tracing.trace_id(state["incident_id"]),
+    )
+
+
+def _clean(error: str) -> str:
+    """It is stored and shown to the model. Postgres cannot store a NUL character."""
+    return mask(error).replace("\0", "")
+
+
+def validate(state: State) -> State:
+    """End an attempt: test its patch if it has one, and store the attempt."""
+    if state["validation"]:  # there was no usable reply
+        result = ValidationResult.model_validate(state["validation"])
+    elif state["patch"]:
+        baseline = postgres.baseline_metrics(_incident(state).run_id)
+        result = sandbox.validate(Patch(diff=state["patch"]), baseline)
+    else:
+        result = ValidationResult(status="not_run")
+    result = result.model_copy(update={"errors": [_clean(error) for error in result.errors]})
+    earlier = state.get("costs", [])
+    cost = postgres.llm_spend(state["incident_id"])[0] - sum(earlier)
+    update: State = {"validation": result.model_dump(), "costs": [*earlier, cost]}
+    _save_attempt({**state, **update})
+    return update
+
+
+def _after_validate(state: State) -> str:
+    """The only way to `open_pr`."""
+    status = (state["validation"] or {})["status"]
+    if status == "passed":
+        return "open_pr"
+    if status == "failed" and state["attempt"] < state["max_attempts"]:
+        return "diagnose"
+    return "escalate"
+
+
+def open_pr(state: State) -> State:
+    validation = ValidationResult.model_validate(state["validation"])
+    try:
+        url = github.open_pull_request(
+            incident=_incident(state),
+            diagnosis=Diagnosis.model_validate(state["diagnosis"]),
+            evidence=_evidence(state),
+            patch=Patch(diff=state["patch"] or ""),
+            validation=validation,
+            cost_usd=sum(state["costs"]),
+            llm_mode=state["llm_mode"],
+            mode=state["pr_mode"],
+        )
+    except RuntimeError as exc:
+        # The patch is still fine, so the status stays `passed`.
+        errors = [*validation.errors, _clean(str(exc))]
+        update: State = {
+            "validation": validation.model_copy(update={"errors": errors}).model_dump()
+        }
+        _save_attempt({**state, **update})
+        return update
+    return {"outcome": Outcome.PR_OPENED.value, "pr_url": url}
+
+
+def _after_open_pr(state: State) -> str:
+    return END if state.get("pr_url") else "escalate"
+
+
+def escalate(state: State) -> State:
+    return {"outcome": Outcome.ESCALATED.value}
+
+
+def _traced(node: Callable[[State], State]) -> Callable[[State], State]:
+    def run(state: State) -> State:
+        with tracing.span(node.__name__, state["incident_id"]):
+            return node(state)
+
+    return run
+
+
 def build_graph(
     checkpointer: BaseCheckpointSaver[Any],
 ) -> CompiledStateGraph[State, None, State, State]:
     graph = StateGraph(State)
-    graph.add_node("gather", gather)
-    graph.add_node("diagnose", diagnose)
-    graph.add_node("propose", propose)
+    for node in (gather, diagnose, propose, validate, open_pr, escalate):
+        graph.add_node(node.__name__, _traced(node))  # type: ignore[call-overload]  # a Callable has no parameter names
     graph.add_edge(START, "gather")
     graph.add_edge("gather", "diagnose")
-    graph.add_conditional_edges("diagnose", _after_diagnose, ["propose", END])
-    graph.add_edge("propose", END)
+    graph.add_conditional_edges("diagnose", _after_diagnose, ["propose", "validate"])
+    graph.add_edge("propose", "validate")
+    graph.add_conditional_edges("validate", _after_validate, ["open_pr", "diagnose", "escalate"])
+    graph.add_conditional_edges("open_pr", _after_open_pr, ["escalate", END])
+    graph.add_edge("escalate", END)
     return graph.compile(checkpointer)
 
 

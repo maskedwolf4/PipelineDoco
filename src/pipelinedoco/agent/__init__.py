@@ -1,0 +1,71 @@
+"""The healing agent. `heal` is its only entry point."""
+
+import os
+from typing import cast
+
+from langchain_core.runnables import RunnableConfig
+
+from pipelinedoco.adapters import postgres
+from pipelinedoco.adapters.llm import client, tracing
+from pipelinedoco.agent import graph
+from pipelinedoco.core.contracts import HealResult, Outcome, PrMode
+
+
+def heal(
+    incident_id: str, *, pr_mode: PrMode = "local", force_bad_patch: bool = False
+) -> HealResult:
+    """Take an incident to a tested pull request or to an escalation.
+
+    A finished healing is never repeated, and a killed one goes on with the options it started with.
+    Raises ValueError or LlmError when the incident or a setting is wrong.
+    """
+    if postgres.incident(incident_id) is None:
+        raise ValueError(f"There is no incident {incident_id}")
+    with postgres.heal_lock(incident_id):
+        if done := postgres.heal_result(incident_id):
+            return done
+        start: graph.State = {
+            "incident_id": incident_id,
+            "pr_mode": pr_mode,
+            "llm_mode": client.mode(),
+            "force_bad_patch": force_bad_patch,
+            "max_attempts": _max_attempts(),
+        }
+        try:
+            state = _run(start)
+        finally:
+            tracing.flush()
+        result = HealResult(
+            incident_id=incident_id,
+            outcome=Outcome(state["outcome"]),
+            validation=(state["validation"] or {})["status"],
+            attempts=state["attempt"],
+            cost_usd=postgres.llm_spend(incident_id)[0],
+            confidence=state.get("confidence"),
+            pr_url=state.get("pr_url"),
+            pr_mode=state["pr_mode"],
+            llm_mode=state["llm_mode"],
+        )
+        postgres.save_heal_result(result)
+        return result
+
+
+def _max_attempts() -> int:
+    value = os.environ.get("MAX_ATTEMPTS") or "3"
+    if not value.isdecimal() or int(value) < 1:
+        raise ValueError(f"MAX_ATTEMPTS must be a whole number above 0, not {value}")
+    return int(value)
+
+
+def _run(start: graph.State) -> graph.State:
+    """Run the graph to its end, from the last checkpoint if there is one."""
+    config: RunnableConfig = {"configurable": {"thread_id": start["incident_id"]}}
+    with graph.checkpointer() as saver:
+        healing = graph.build_graph(saver)
+        saved = healing.get_state(config)
+        # Otherwise a result could say live although a part of it is mock data.
+        if (mode := saved.values.get("llm_mode", start["llm_mode"])) != start["llm_mode"]:
+            raise client.LlmError(f"This healing started with LLM_MODE={mode}, finish it that way")
+        if saved.next or not saved.values:
+            healing.invoke(None if saved.next else start, config, durability="sync")
+        return cast(graph.State, healing.get_state(config).values)

@@ -15,7 +15,7 @@ import typer
 
 from pipelinedoco import detector
 from pipelinedoco.adapters import dbt, postgres, warehouse
-from pipelinedoco.core.contracts import Fault, Incident, Run, RunOutput, RunStatus, Target
+from pipelinedoco.core.contracts import Fault, Incident, PrMode, Run, RunOutput, RunStatus, Target
 from pipelinedoco.faults import FAULTS
 
 JsonOption = Annotated[bool, typer.Option("--json", help="Print one JSON object.")]
@@ -73,8 +73,9 @@ def reset_all() -> Run:
 
 
 @contextmanager
-def _one_line_errors() -> Iterator[None]:
+def _one_line_errors(*others: type[Exception]) -> Iterator[None]:
     """Turn the failures a user can fix into one line on stderr and exit code 1."""
+    fixable: tuple[type[Exception], ...] = (OSError, *others)
     try:
         yield
     # psycopg can quote a badly written URL, password included, so its text is never shown.
@@ -84,7 +85,7 @@ def _one_line_errors() -> Iterator[None]:
         if exc.sqlstate:  # The server refused our SQL, so the URL is fine.
             raise
         message = "POSTGRES_URL is not valid, see .env.example"
-    except OSError as exc:
+    except fixable as exc:
         message = " ".join(str(exc).split())
     else:
         return
@@ -145,26 +146,49 @@ def inject(fault: str, seed: SeedOption, as_json: JsonOption = False) -> None:
     _show({"fault": fault, "seed": seed, "applied": True, "details": applied.details}, as_json)
 
 
-def scenario(fault: str, seed: SeedOption, as_json: JsonOption = False) -> None:
-    """Reset, inject one fault and run. The fault stays in place."""
+def scenario(
+    fault: str,
+    seed: SeedOption,
+    heal: Annotated[bool, typer.Option("--heal", help="Heal the incident.")] = False,
+    pr_mode: Annotated[
+        PrMode | None, typer.Option(help="Where the pull request goes, local by default.")
+    ] = None,
+    force_bad_patch: Annotated[
+        bool, typer.Option("--force-bad-patch", help="Replace the agent's patch with a broken one.")
+    ] = False,
+    as_json: JsonOption = False,
+) -> None:
+    """Reset, inject one fault, run and optionally heal. The fault stays in place."""
     chosen = _find_fault(fault)
+    if not heal and (pr_mode or force_bad_patch):
+        typer.echo("--pr-mode and --force-bad-patch work only together with --heal", err=True)
+        raise typer.Exit(1)
     with _one_line_errors():
         _require_healthy(reset_all())
         chosen.apply(seed)
         _, incident = run_once()
-    _show(
-        {
-            "fault": fault,
-            "seed": seed,
-            "incident_raised": incident is not None,
-            "incident_id": incident.id if incident else None,
-            "failure_kind": incident.failure_kind if incident else None,
-            "outcome": None,
-            "validation": "not_run",
-            "attempts": 0,
-        },
-        as_json,
-    )
+    result: dict[str, object] = {
+        "fault": fault,
+        "seed": seed,
+        "incident_raised": incident is not None,
+        "incident_id": incident.id if incident else None,
+        "failure_kind": incident.failure_kind if incident else None,
+        "outcome": None,
+        "validation": "not_run",
+        "attempts": 0,
+    }
+    if heal and incident:
+        # Slow to import, and `doco run` must stay fast.
+        from pipelinedoco import agent
+        from pipelinedoco.adapters.llm.client import LlmError
+
+        with _one_line_errors(LlmError, ValueError):  # a wrong setting in .env
+            # Only the ID: the agent must find out by itself what broke.
+            healed = agent.heal(
+                incident.id, pr_mode=pr_mode or "local", force_bad_patch=force_bad_patch
+            )
+        result |= healed.model_dump(mode="json")
+    _show(result, as_json)
 
 
 def incidents(
