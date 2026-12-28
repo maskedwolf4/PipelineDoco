@@ -1,4 +1,4 @@
-<!-- Draft from the planner, 2026-12-28. Not started: waiting for the owner. -->
+<!-- From the planner, 2026-12-28. The owner asked for the build on the same day. Section 7 wins over earlier sections. -->
 
 # Phase 2 plan: briefs, probe results, open questions
 
@@ -491,3 +491,45 @@ PROMPTS.md asks for recorded LLM responses. None can exist yet, so every fixture
 - Test the rollback in `load_landing`: change the trips, corrupt the zones file, and check that the old raw tables survive. The code is correct, but no test would notice if it broke.
 - A corrupt `warehouse.duckdb` is labelled `source_missing`.
 - `entrypoints/cli/__init__.py` imports a private Typer module. Check it when Typer is upgraded.
+
+## 7. Settled during the build
+
+The lead's answers to section 5: all six defaults (D20 to D24 in `docs/DECISIONS.md`).
+
+**CASE 0b, fixed by its tests**
+
+```python
+def save_llm_call(
+    *,
+    incident_id: str | None,
+    step: str,
+    provider: str,
+    model: str,
+    input_tokens: int,
+    output_tokens: int,
+    cost_usd: float,
+    latency_ms: int,
+    trace_id: str | None,
+) -> None: ...
+def save_attempt(
+    *,
+    incident_id: str,
+    attempt_no: int,
+    diagnosis: Diagnosis | None,
+    patch: str | None,
+    validation: ValidationResult,
+    cost_usd: float,
+    trace_id: str | None,
+) -> None: ...
+```
+
+- Both create `id` and `created_at` themselves. `patch` is the diff text.
+- `attempts()` is ordered by `attempt_no`. A second save replaces the stored values.
+- `recent_metrics()` rows have `run_id`, `model`, `metric` and `total`, for the newest runs of the same target up to and including `run_id`.
+- `baseline_metrics()` looks strictly before `run_id` and returns `[]` when there is none.
+- `llm_spend()` returns 0 when empty. The day starts at 00:00 UTC.
+- `readonly_query()` raises `duckdb.InterruptException` on a timeout, and `ValueError` with the text of `select_error`.
+- `select_error()` accepts a trailing `;` and comments, and gives a reason for SQL it cannot parse.
+- `mask()` replaces longer values first and handles a token as URL user name and `@` inside a password.
+- `PatchError` lives in `adapters/git.py`. A rename is never reported as `M`. A binary change raises `PatchError`, because git gives no line counts for it.
+- `save_heal_result()` sets `incidents.status`: `pr_opened` gives `fix_proposed`, `retried_ok` and `no_action` give `resolved`, `escalated` gives `escalated`.

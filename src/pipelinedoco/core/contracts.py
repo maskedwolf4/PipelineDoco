@@ -88,7 +88,8 @@ class Incident(Contract):
     # relation -> changes since the last healthy run. Empty: compared, nothing changed.
     # None: there was no healthy run to compare with.
     schema_diff: dict[str, RelationDiff] | None
-    status: Literal["open", "healing", "resolved", "escalated"] = "open"
+    # fix_proposed: a pull request is open, but the pipeline stays broken until a person merges it.
+    status: Literal["open", "healing", "fix_proposed", "resolved", "escalated"] = "open"
     created_at: datetime
 
 

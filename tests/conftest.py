@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import os
 import shutil
+import subprocess
+from collections.abc import Iterator
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 
@@ -13,6 +16,7 @@ if TYPE_CHECKING:
     from pipelinedoco.core.contracts import NodeResult
 
 PIPELINE_DIR = Path(__file__).parents[1] / "pipeline"
+FAKE_SECRET = "fake-secret-7f3a91"
 
 # One trip per hour, 24 a day, in the names and types of the real file.
 # Two decimals everywhere, values differ by column, and a few refunds are negative as in real data.
@@ -104,6 +108,18 @@ def doco_home(synthetic_clean: Path, tmp_path: Path, monkeypatch: pytest.MonkeyP
     shutil.copytree(synthetic_clean, tmp_path / "clean")
     warehouse.restore_landing()
     return tmp_path
+
+
+@pytest.fixture
+def secret_pid() -> Iterator[int]:
+    """A process that was started with a secret, as `doco` is: /proc/<pid>/environ shows it."""
+    process = subprocess.Popen(
+        ["cat"], stdin=subprocess.PIPE, env={"FAKE_API_KEY": FAKE_SECRET, "PATH": os.defpath}
+    )
+    try:
+        yield process.pid
+    finally:
+        process.communicate(timeout=10)
 
 
 @pytest.fixture(scope="session")

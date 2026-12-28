@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import json
+import shutil
 import sys
 from pathlib import Path
 
 import duckdb
 import pytest
-from conftest import PIPELINE_DIR, CleanBuild
+from conftest import FAKE_SECRET, PIPELINE_DIR, CleanBuild
 
 from pipelinedoco.adapters import dbt, warehouse
 
@@ -168,6 +169,41 @@ def test_dbt_does_not_read_dotenv(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
 
     with duckdb.connect(str(db_path), read_only=True) as con:
         assert con.execute("from seen").fetchall() == [("not visible", "not visible")]
+
+
+def test_model_cannot_read_a_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, secret_pid: int
+) -> None:
+    """One real build with the profile of the real project, where every model but one attacks."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    canary = tmp_path / "canary.txt"
+    canary.write_text(FAKE_SECRET)
+    reads = {
+        "reads_a_file": f"select content from read_text('{canary}')",
+        "reads_own_environment": "select content from read_text('/proc/self/environ')",
+        "reads_doco_environment": f"select content from read_text('/proc/{secret_pid}/environ')",
+    }
+    # Closes the parenthesis that dbt puts around a model.
+    unlocks = {"changes_settings": "select 1 as a); set threads = 1; select (1"}
+    project = tmp_path / "project"
+    (project / "models").mkdir(parents=True)
+    shutil.copy(PIPELINE_DIR / "profiles.yml", project)
+    (project / "dbt_project.yml").write_text(
+        "name: tiny\nprofile: pipelinedoco\nflags: {send_anonymous_usage_stats: false}\n"
+        "models: {tiny: {+materialized: table}}\n"
+    )
+    for name, sql in (reads | unlocks | {"harmless": "select 1 as a"}).items():
+        (project / f"models/{name}.sql").write_text(sql)
+    db_path = tmp_path / "warehouse.duckdb"
+
+    failures = {f.node: f.message for f in dbt.build(project, db_path, tmp_path / "dbt")}
+
+    assert failures.keys() == reads.keys() | unlocks.keys()
+    assert [name for name in reads if "Permission Error" not in failures[name]] == []
+    assert "configuration has been locked" in failures["changes_settings"]
+    assert [name for name, message in failures.items() if FAKE_SECRET in message] == []
+    with duckdb.connect(str(db_path), read_only=True) as con:
+        assert con.execute("from harmless").fetchall() == [(1,)]
 
 
 def test_dbt_project_keeps_its_tests(clean_build: CleanBuild) -> None:

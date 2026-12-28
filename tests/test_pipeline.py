@@ -5,6 +5,7 @@ from __future__ import annotations
 import shutil
 import subprocess
 import sys
+from datetime import date
 from pathlib import Path
 from typing import Any, NoReturn
 
@@ -13,6 +14,16 @@ import pytest
 from conftest import CleanBuild
 
 from pipelinedoco.adapters import warehouse
+
+DAILY_TOTALS = (
+    "trip_count",
+    "card_trip_count",
+    "fare_total",
+    "tip_total",
+    "tolls_total",
+    "revenue_total",
+    "distance_total",
+)
 
 # Ends when stdin closes. The alarm ends it, and the read below, if the test never gets that far.
 HOLD_LOCK = """
@@ -27,6 +38,14 @@ sys.stdin.read()
 def rows(db_path: Path, sql: str) -> list[tuple[Any, ...]]:
     with duckdb.connect(str(db_path), read_only=True) as con:
         return con.execute(sql).fetchall()
+
+
+def mart_metrics(db_path: Path) -> dict[tuple[str, str, date | None], float]:
+    return {
+        (m.model, m.metric, m.batch_date): m.value
+        for m in warehouse.collect_metrics(db_path, "run-1")
+        if m.model.startswith(("fct_", "dim_"))
+    }
 
 
 def files(folder: Path) -> dict[str, bytes]:
@@ -82,6 +101,22 @@ def test_unreadable_file_is_reported_on_its_relation(
     assert rows(
         db_path, "select (select count(*) from raw.trips), (select count(*) from raw.zones)"
     ) == [(744, 5)]
+
+
+def test_failed_load_rolls_back(doco_home: Path) -> None:
+    db_path = doco_home / "warehouse.duckdb"
+    assert warehouse.load_landing(db_path) == []
+    tables = [f"from raw.{name} order by all" for name in warehouse.RELATIONS]
+    before = [rows(db_path, sql) for sql in tables]
+    # Trips load first, so without a rollback the changed day would stay behind.
+    trips = doco_home / "landing/trips"
+    shutil.copy(trips / "2024-01-02.parquet", trips / "2024-01-01.parquet")
+    (doco_home / "landing/zones/zones.parquet").write_bytes(b"not parquet")
+
+    [failure] = warehouse.load_landing(db_path)
+
+    assert (failure.node, failure.kind) == ("raw.zones", "load")
+    assert [rows(db_path, sql) for sql in tables] == before
 
 
 def test_locked_warehouse_is_reported_not_raised(doco_home: Path) -> None:
@@ -171,8 +206,9 @@ def test_metrics_skip_raw_fare_when_column_is_gone(
     assert healthy == {
         ("raw.trips", "trip_count"),
         raw_fare,
-        ("fct_daily_revenue", "trip_count"),
-        ("fct_daily_revenue", "fare_total"),
+        *(("fct_daily_revenue", column) for column in DAILY_TOTALS),
+        ("fct_zone_demand", "checksum"),
+        ("dim_zones", "checksum"),
         ("stg_trips", "median_fare"),
         *(("stg_trips", f"hour_share_{hour:02}") for hour in range(24)),
     }
@@ -184,3 +220,95 @@ def test_metrics_skip_raw_fare_when_column_is_gone(
     assert {(m.model, m.metric) for m in metrics} == healthy - {raw_fare}
     raw_counts = [m for m in metrics if (m.model, m.metric) == ("raw.trips", "trip_count")]
     assert {m.batch_date: m.value for m in raw_counts} == dict.fromkeys(warehouse.BATCH_DAYS, 24)
+
+
+def test_metrics_see_every_mart_column(clean_build: CleanBuild, tmp_path: Path) -> None:
+    """A fix that fills any mart column with wrong values has to change a number."""
+    db_path = tmp_path / clean_build.db_path.name
+    shutil.copy(clean_build.db_path, db_path)
+    columns = rows(
+        db_path,
+        """
+        select table_name, column_name, data_type from information_schema.columns
+        where table_schema = 'main' and (table_name like 'fct_%' or table_name like 'dim_%')
+        """,
+    )
+    assert {table for table, *_ in columns} == {"fct_daily_revenue", "fct_zone_demand", "dim_zones"}
+    before = mart_metrics(db_path)
+    days = {
+        model: {day for name, _, day in before if name == model}
+        for model in ("fct_daily_revenue", "fct_zone_demand", "dim_zones")
+    }
+    every_day = set(warehouse.BATCH_DAYS)
+    assert days == {
+        "fct_daily_revenue": every_day,
+        "fct_zone_demand": every_day,
+        "dim_zones": {None},
+    }
+
+    for table, column, kind in columns:
+        other = f"{column} || '?'" if kind == "VARCHAR" else f"{column} + 1"
+        with duckdb.connect(str(db_path)) as con:
+            con.execute(
+                f"update main.{table} set {column} = {other} "
+                f"where rowid = (select max(rowid) from main.{table})"
+            )
+        after = mart_metrics(db_path)
+        changed = {key[:2] for key, _ in before.items() ^ after.items()}
+        before = after
+
+        if table != "fct_daily_revenue":
+            assert changed == {(table, "checksum")}, column
+        elif column in DAILY_TOTALS:
+            assert changed == {(table, column)}
+        else:
+            assert changed == {(table, total) for total in DAILY_TOTALS}, column
+
+
+def test_metrics_see_swapped_zones(clean_build: CleanBuild, tmp_path: Path) -> None:
+    """The model reads the dropoff zone as the pickup zone: every daily total stays the same."""
+    db_path = tmp_path / clean_build.db_path.name
+    shutil.copy(clean_build.db_path, db_path)
+    before = mart_metrics(db_path)
+
+    with duckdb.connect(str(db_path)) as con:
+        con.execute(
+            """
+            create or replace table main.fct_zone_demand as
+            select t.pickup_date as trip_date, z.zone_id, z.borough, z.zone_name,
+                   count(*) as trip_count, sum(t.fare_amount) as fare_total
+            from main.stg_trips t join main.stg_zones z on z.zone_id = t.dropoff_zone_id
+            group by all
+            """
+        )
+    after = mart_metrics(db_path)
+
+    assert {key[:2] for key, _ in before.items() ^ after.items()} == {
+        ("fct_zone_demand", "checksum")
+    }
+
+
+def test_checksum_ignores_types_and_order(clean_build: CleanBuild, tmp_path: Path) -> None:
+    """A correct fix may change a column's type or place, and must not fail for it."""
+    db_path = tmp_path / clean_build.db_path.name
+    shutil.copy(clean_build.db_path, db_path)
+    before = mart_metrics(db_path)
+    assert ("dim_zones", "checksum", None) in before
+
+    with duckdb.connect(str(db_path)) as con:
+        con.execute(
+            """
+            create or replace table main.fct_zone_demand as
+            select fare_total::double as fare_total, trip_count::integer as trip_count,
+                   zone_name, borough, zone_id, trip_date::timestamp as trip_date
+            from main.fct_zone_demand order by fare_total
+            """
+        )
+        con.execute(
+            """
+            create or replace table main.dim_zones as
+            select service_zone, zone_name, borough, zone_id from main.dim_zones order by zone_name
+            """
+        )
+
+    assert mart_metrics(db_path) == before
