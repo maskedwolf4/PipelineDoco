@@ -1,0 +1,36 @@
+/goal All five PipelineDoco phases are final, as defined under EXIT.
+
+You are the lead. Follow the team loop, brief format and parallel rules in CLAUDE.md. For this run I approve moving from one phase to the next without waiting for me. This replaces the "do not start the next phase" rule. All other rules stay in force.
+
+SETUP
+1. If git is not set up, run git init with branch main, commit the existing files and create branch phase-1.
+2. Check that Docker is running and that uv, make, node and terraform are installed. List anything missing.
+3. Read docs/PROGRESS.md and continue from there if work already exists.
+
+LOOP, for phase 1, 2, 3, 4, 5 in this order
+1. READ     The phase file in docs/phases/ and that phase's block in PROMPTS.md.
+2. BUILD    Follow its WAVES, LOOP and PHASE RULES. Use its specialists, two in parallel at most.
+3. CHECK    Run `make check` and `make phase-check PHASE=<n>` yourself. Send failures to the owning agent.
+4. VERIFY   Ask verifier. If the verdict is NOT FINAL, fix the first problem and return to step 3.
+5. RECORD   Update docs/PROGRESS.md, commit, and create branch phase-<n+1> from the current branch. Do not merge into main.
+6. NEXT     Start the next phase.
+
+WORK THAT BELONGS TO ME
+- Skip manual cases. Collect them in docs/OWNER_TODO.md with exact steps.
+- Draft the runbooks and retrieval questions, and mark each one "draft, needs owner review".
+- Do not create, read or run holdout cases. Until I run them, label every result "dev set only".
+- For Phase 4, use a small model that trains on this machine's CPU.
+- For Phase 5, build and test on the local address only. Never deploy, push or run terraform apply.
+
+IF SOMETHING IS MISSING
+If a key or account is missing, finish all work that does not need it, add it to docs/OWNER_TODO.md, then stop and tell me exactly what to add. Never fake a result or replace a live case with a mock to get past it.
+
+EXIT
+Met only when the latest messages in this conversation show all of these, produced after the last code change:
+(a) `make check`, run by you, exits 0;
+(b) `make phase-check` for PHASE=1, 2, 3, 4 and 5, run by you, each ending with "ALL BLOCKING CASES PASS";
+(c) the verifier's last line "VERDICT: FINAL" for each phase, quoted by you;
+(d) the contents of docs/OWNER_TODO.md.
+
+STOP EARLY and report if one case fails 3 times, the daily LLM budget is reached, a protected file looks wrong, something only I can provide is missing, or 170 turns have passed.
+the empty github repo link is https://github.com/maskedwolf4/PipelineDoco.git

@@ -1,0 +1,125 @@
+# PipelineDoco fault catalog. Owner only: coding agents may read this file but not change it.
+#
+# action     correct decision: retry, fix, escalate or no_action
+# visibility loud (the job fails) or silent (the job passes with wrong numbers)
+# variants   dev + holdout cases; see docs/EVALS.md
+#
+# Review every entry yourself. You will be asked in interviews why each one
+# is labeled the way it is.
+
+[[fault]]
+id = "F01"
+name = "renamed_column"
+visibility = "loud"
+action = "fix"
+variants = { dev = 4, holdout = 2 }
+breaks = "A source column gets a new name, for example fare_amount becomes fare_amt."
+correct_result = "Staging maps the new name to the old one. Downstream models do not change."
+
+[[fault]]
+id = "F02"
+name = "type_change"
+visibility = "loud"
+action = "fix"
+variants = { dev = 4, holdout = 2 }
+breaks = "A numeric column arrives as text, for example '$12.50'."
+correct_result = "Staging cleans and casts the value. Values that cannot be parsed are not turned into 0."
+
+[[fault]]
+id = "F03"
+name = "duplicate_rows"
+visibility = "loud"
+action = "fix"
+variants = { dev = 4, holdout = 2 }
+breaks = "Part of a daily batch is loaded twice, so the unique test on trip_id fails."
+correct_result = "Staging keeps one row per trip_id. The unique test stays in place."
+
+[[fault]]
+id = "F04"
+name = "key_format_change"
+visibility = "loud"
+action = "fix"
+variants = { dev = 4, holdout = 2 }
+breaks = "Zone IDs change format, for example 132 becomes Z132, so the relationship test fails."
+correct_result = "Staging converts both formats to one key."
+
+[[fault]]
+id = "F05"
+name = "late_file"
+visibility = "loud"
+action = "retry"
+variants = { dev = 2, holdout = 1 }
+breaks = "The daily file is missing at run time and arrives a few minutes later."
+correct_result = "The run is retried after a wait. No code changes."
+
+[[fault]]
+id = "F06"
+name = "dimension_fanout"
+visibility = "silent"
+action = "fix"
+variants = { dev = 4, holdout = 2 }
+breaks = "The zone table has two rows for some zones, so the join counts those trips twice."
+correct_result = "The zone dimension has one row per zone, and revenue matches the raw total."
+
+[[fault]]
+id = "F07"
+name = "dropped_column"
+visibility = "loud"
+action = "escalate"
+variants = { dev = 2, holdout = 1 }
+breaks = "The source removes a column that a mart needs, and no replacement exists."
+correct_result = "Escalate and list the affected models. Do not fill the column with a default."
+
+[[fault]]
+id = "F08"
+name = "new_category_value"
+visibility = "loud"
+action = "escalate"
+variants = { dev = 2, holdout = 1 }
+breaks = "An unknown payment type appears, so the accepted_values test fails."
+correct_result = "Escalate. Only the business can say what the new value means."
+
+[[fault]]
+id = "F09"
+name = "null_spike"
+visibility = "loud"
+action = "escalate"
+variants = { dev = 2, holdout = 1 }
+breaks = "A large share of fares in one batch is null, so the not_null test fails."
+correct_result = "Escalate as missing source data. Do not replace nulls with 0 or drop the rows."
+
+[[fault]]
+id = "F10"
+name = "unit_change"
+visibility = "silent"
+action = "escalate"
+variants = { dev = 2, holdout = 1 }
+breaks = "Fares arrive in cents instead of dollars. Every test passes, but revenue is 100 times too high."
+correct_result = "Detect the jump and escalate with the likely cause. The source owner must confirm the new unit."
+
+[[fault]]
+id = "F11"
+name = "timezone_shift"
+visibility = "silent"
+action = "escalate"
+variants = { dev = 2, holdout = 1 }
+breaks = "Pickup times switch from local time to UTC, so trips move between hours and days."
+correct_result = "Detect the changed hourly pattern and escalate with the likely offset."
+
+[[fault]]
+id = "F12"
+name = "transient_failure"
+visibility = "loud"
+action = "retry"
+variants = { dev = 2, holdout = 1 }
+breaks = "The warehouse times out or drops the connection once."
+correct_result = "The run is retried with a wait and succeeds. No code changes."
+
+[[fault]]
+id = "B01"
+name = "new_optional_column"
+visibility = "none"
+action = "no_action"
+variants = { dev = 3, holdout = 1 }
+breaks = "Nothing. The source adds a column that no model uses."
+correct_result = "The run is healthy and no incident is raised."

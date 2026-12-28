@@ -1,0 +1,35 @@
+# PipelineDoco decisions
+
+One entry per choice that someone could reasonably question. Interviewers ask about these, so write the reason in your own words.
+
+**Status:** `Proposed` means a starting point that the owner has not confirmed. `Accepted` means confirmed. `Replaced by D<n>` keeps the history.
+
+| ID | Choice | Reason | Alternative | Status |
+|---|---|---|---|---|
+| D1 | Python 3.12 with FastAPI | Fits the data and ML libraries. Already used in Cortex and FinSight | Go or Node backend | Proposed |
+| D2 | DuckDB first, Databricks second | Free and fast for hundreds of test runs. Databricks shows the same models on a real platform | Databricks only | Proposed |
+| D3 | NYC taxi data | Has money, time and a dimension table, which the silent faults need | Jaffle Shop (too small) | Proposed |
+| D4 | LangGraph for the agent | Checkpoints and explicit steps. Already used in Cortex | A plain loop | Proposed |
+| D5 | Read-only MCP tools, plain code opens the pull request | The model has no write access to misuse | Give the agent GitHub tools | Proposed |
+| D6 | Qdrant with hybrid search | Error codes and column names need exact matching. Already used in Cortex | Postgres with pgvector | Proposed |
+| D7 | Groq first, Bedrock as fallback | Same setup as FinSight. One client hides the difference | One provider | Proposed |
+| D8 | Langfuse for tracing | Already chosen for the finance project | Opik, as in Cortex | Proposed |
+| D9 | Celery with Redis | Well-known job queue. Healing is too slow for a request | AWS SQS with a custom worker | Proposed |
+| D10 | Supabase for login and cloud Postgres | Less to build and run. Already used before | Cognito and RDS | Proposed |
+| D11 | AWS ECS Fargate | Enough for three services. Already used for Cortex | EKS | Proposed |
+| D12 | Fine-tune a small classifier first | Runs on a CPU, and the task has only three labels | LoRA on a small language model | Proposed |
+| D13 | Kafka runs locally, optional in the cloud | A managed cluster costs money while idle, and the demo works without it | Managed Kafka | Proposed |
+| D14 | Build with a lead agent and specialists that own separate folders | Parallel work without conflicts, and nobody approves their own work | One agent for everything, which uses fewer tokens | Proposed |
+| D15 | Specialists share one checkout instead of using git worktrees | Worktrees start from the default branch by default, so they would miss unmerged phase work | One worktree per agent | Proposed |
+
+## Details
+
+Add a short section here when a table row is not enough:
+
+```text
+### D<n>: <choice>
+Problem:
+Options:
+Why this one:
+What would change my mind:
+```

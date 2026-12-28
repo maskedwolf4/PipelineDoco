@@ -1,0 +1,37 @@
+# secrets
+.env
+.env.*
+!.env.example
+
+# python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+
+# local data and run output
+.doco/
+/data/
+*.duckdb
+*.duckdb.wal
+pipeline/target/
+pipeline/logs/
+pipeline/dbt_packages/
+/logs/
+/mlruns/
+/models/
+
+# web
+node_modules/
+.next/
+web/test-results/
+web/playwright-report/
+
+# terraform
+.terraform/
+*.tfstate*
+*.tfplan

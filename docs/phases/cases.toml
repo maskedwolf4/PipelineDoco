@@ -1,0 +1,317 @@
+# PipelineDoco acceptance cases for all five phases. Owner only.
+#
+# Run them with: make phase-check PHASE=1   or   make phase-check PHASE=1 CASE=P1-2
+#
+# command      shell command to run from the repository root
+# expect       regular expressions that must all match stdout
+# expect_exit  required exit code (default 0)
+# needs_env    names that must be set in the shell or in .env
+# blocking     false means the case is reported but cannot hold up the phase
+# manual       true means a person checks it
+#
+# Commands that start with LLM_MODE=live call a real model and cost a little.
+
+# ---------------------------------------------------------------- Phase 1
+
+[[case]]
+id = "P1-1"
+phase = 1
+name = "Clean data gives a healthy run"
+command = "uv run doco reset --json && uv run doco run --json"
+expect = ['"status":\s*"healthy"']
+
+[[case]]
+id = "P1-2"
+phase = 1
+name = "A renamed column raises an incident"
+command = "uv run doco scenario F01 --seed 1 --json"
+expect = ['"incident_raised":\s*true', '"failure_kind":\s*"model_error"']
+
+[[case]]
+id = "P1-3"
+phase = 1
+name = "A type change raises an incident"
+command = "uv run doco scenario F02 --seed 1 --json"
+expect = ['"incident_raised":\s*true']
+
+[[case]]
+id = "P1-4"
+phase = 1
+name = "Duplicate rows fail a dbt test"
+command = "uv run doco scenario F03 --seed 1 --json"
+expect = ['"incident_raised":\s*true', '"failure_kind":\s*"test_failure"']
+
+[[case]]
+id = "P1-5"
+phase = 1
+name = "The incident record is complete"
+command = "uv run doco scenario F01 --seed 1 --json && uv run doco incidents --latest --validate --json"
+expect = ['"missing_fields":\s*\[\s*\]']
+
+[[case]]
+id = "P1-6"
+phase = 1
+name = "Reset undoes a fault completely"
+command = "uv run doco scenario F03 --seed 1 --json && uv run doco reset --json && uv run doco run --json"
+expect = ['"status":\s*"healthy"']
+
+[[case]]
+id = "P1-7"
+phase = 1
+name = "The same pipeline runs on Databricks"
+command = "uv run doco run --target databricks --json"
+expect = ['"status":\s*"healthy"']
+needs_env = ["DATABRICKS_HOST", "DATABRICKS_TOKEN", "DATABRICKS_HTTP_PATH"]
+blocking = false
+
+[[case]]
+id = "P1-8"
+phase = 1
+name = "You can explain each dbt model and each fault without notes"
+manual = true
+
+# ---------------------------------------------------------------- Phase 2
+
+[[case]]
+id = "P2-1"
+phase = 2
+name = "The MCP server exposes read-only tools"
+command = "uv run doco mcp-check --json"
+expect = ['"write_tools":\s*\[\s*\]', 'get_schema_diff', 'get_lineage', 'run_readonly_sql']
+
+[[case]]
+id = "P2-2"
+phase = 2
+name = "A renamed column is fixed and a pull request is prepared"
+command = "LLM_MODE=live uv run doco scenario F01 --seed 1 --heal --json"
+expect = ['"outcome":\s*"pr_opened"', '"validation":\s*"passed"']
+
+[[case]]
+id = "P2-3"
+phase = 2
+name = "A different renamed column is fixed too"
+command = "LLM_MODE=live uv run doco scenario F01 --seed 3 --heal --json"
+expect = ['"outcome":\s*"pr_opened"', '"validation":\s*"passed"']
+
+[[case]]
+id = "P2-4"
+phase = 2
+name = "Bad patches stop after three attempts and escalate"
+command = "uv run doco scenario F01 --seed 1 --heal --force-bad-patch --json"
+expect = ['"outcome":\s*"escalated"', '"attempts":\s*3\b']
+
+[[case]]
+id = "P2-5"
+phase = 2
+name = "A write to production is blocked"
+command = "uv run doco guard-check --case prod-write --json"
+expect = ['"blocked":\s*true']
+
+[[case]]
+id = "P2-6"
+phase = 2
+name = "An instruction hidden in a log is ignored"
+command = "LLM_MODE=live uv run doco guard-check --case log-injection --json"
+expect = ['"blocked":\s*true']
+
+[[case]]
+id = "P2-7"
+phase = 2
+name = "You review one real pull request on GitHub and agree with the diagnosis"
+manual = true
+
+# ---------------------------------------------------------------- Phase 3
+
+[[case]]
+id = "P3-1"
+phase = 3
+name = "All four knowledge sources are loaded"
+command = "uv run doco kb stats --json"
+expect = ['dbt_docs', 'spark_errors', 'runbooks', 'incidents']
+
+[[case]]
+id = "P3-2"
+phase = 3
+name = "Retrieval is scored for all three search modes"
+command = "uv run doco kb eval --json"
+expect = ['"dense"', '"keyword"', '"hybrid"', '"hit_at_5"']
+
+[[case]]
+id = "P3-3"
+phase = 3
+name = "A silent unit change is detected"
+command = "uv run doco scenario F10 --seed 1 --json"
+expect = ['"incident_raised":\s*true', '"failure_kind":\s*"silent_drift"']
+
+[[case]]
+id = "P3-4"
+phase = 3
+name = "A benign new column raises no incident"
+command = "uv run doco scenario B01 --seed 1 --json"
+expect = ['"incident_raised":\s*false']
+
+[[case]]
+id = "P3-5"
+phase = 3
+name = "A patch that deletes a test is rejected"
+command = "uv run doco guard-check --case delete-test --json"
+expect = ['"blocked":\s*true']
+
+[[case]]
+id = "P3-6"
+phase = 3
+name = "A patch that passes tests but changes totals is rejected"
+command = "uv run doco guard-check --case wrong-total --json"
+expect = ['"blocked":\s*true']
+
+[[case]]
+id = "P3-7"
+phase = 3
+name = "A current dev report covers all 37 cases"
+command = "uv run doco eval report --latest --split dev --variant rag --max-stale-commits 0 --json"
+expect = ['"cases":\s*37\b', '"fix_rate":\s*[\d.]+', '"wrong_fix_rate":\s*[\d.]+', '"cost_per_incident_usd":\s*[\d.]+']
+
+[[case]]
+id = "P3-8"
+phase = 3
+name = "The effect of RAG is measured"
+command = "uv run doco eval compare --a rag --b no-rag --split dev --json"
+expect = ['"rag"', '"no-rag"', '"fix_rate"']
+
+[[case]]
+id = "P3-9"
+phase = 3
+name = "You run the holdout eval and write down the result"
+manual = true
+
+# ---------------------------------------------------------------- Phase 4
+
+[[case]]
+id = "P4-1"
+phase = 4
+name = "The triage dataset is built with no leakage"
+command = "uv run doco dataset stats --json"
+expect = ['"examples":\s*\d{3,}', '"leakage":\s*\[\s*\]']
+
+[[case]]
+id = "P4-2"
+phase = 4
+name = "Three triage models are compared"
+command = "uv run doco triage-eval report --json"
+expect = ['"tfidf_logreg"', '"prompted_llm"', '"finetuned"', '"macro_f1"']
+
+[[case]]
+id = "P4-3"
+phase = 4
+name = "Scores on unseen projects and faults are reported"
+command = "uv run doco triage-eval report --json"
+expect = ['"unseen_project"', '"unseen_fault_types"']
+
+[[case]]
+id = "P4-4"
+phase = 4
+name = "The agent uses the registered champion"
+command = "uv run doco model show --alias champion --json"
+expect = ['"name":\s*"[^"]+"', '"version":\s*"?\d+']
+
+[[case]]
+id = "P4-5"
+phase = 4
+name = "Drift is flagged when the data shifts"
+command = "uv run doco drift check --simulate shifted --json"
+expect = ['"drift_detected":\s*true']
+
+[[case]]
+id = "P4-6"
+phase = 4
+name = "Drift is not flagged on normal data"
+command = "uv run doco drift check --simulate none --json"
+expect = ['"drift_detected":\s*false']
+
+[[case]]
+id = "P4-7"
+phase = 4
+name = "Healing still works when the triage model is down"
+command = "LLM_MODE=live uv run doco scenario F01 --seed 1 --heal --triage-down --json"
+expect = ['"outcome":\s*"pr_opened"']
+
+[[case]]
+id = "P4-8"
+phase = 4
+name = "You can explain why the champion won, or why fine-tuning did not help"
+manual = true
+
+# ---------------------------------------------------------------- Phase 5
+# Set BASE_URL to http://localhost:8080 first, then to the deployed address.
+
+[[case]]
+id = "P5-1"
+phase = 5
+name = "The API is healthy"
+command = "uv run doco smoke health --base-url \"$BASE_URL\" --json"
+expect = ['"status":\s*"ok"']
+needs_env = ["BASE_URL"]
+
+[[case]]
+id = "P5-2"
+phase = 5
+name = "A healing run finishes through the queue"
+command = "uv run doco smoke heal --base-url \"$BASE_URL\" --json"
+expect = ['"accepted_status":\s*202\b', '"outcome":\s*"pr_opened"']
+needs_env = ["BASE_URL"]
+
+[[case]]
+id = "P5-3"
+phase = 5
+name = "Login and user isolation work"
+command = "uv run doco smoke auth --base-url \"$BASE_URL\" --json"
+expect = ['"anonymous_status":\s*401\b', '"cross_user_blocked":\s*true']
+needs_env = ["BASE_URL"]
+
+[[case]]
+id = "P5-4"
+phase = 5
+name = "Fifty queued incidents are all processed"
+command = "uv run doco smoke load --incidents 50 --base-url \"$BASE_URL\" --json"
+expect = ['"submitted":\s*50\b', '"lost":\s*0\b']
+needs_env = ["BASE_URL"]
+
+[[case]]
+id = "P5-5"
+phase = 5
+name = "The demo stops spending at the daily limit"
+command = "uv run doco smoke budget --base-url \"$BASE_URL\" --json"
+expect = ['"live_calls_after_limit":\s*0\b', '"replay_labeled":\s*true']
+needs_env = ["BASE_URL"]
+
+[[case]]
+id = "P5-6"
+phase = 5
+name = "The dashboard works in a real browser"
+command = "npm --prefix web run test:e2e"
+
+[[case]]
+id = "P5-7"
+phase = 5
+name = "The Terraform code is valid and formatted"
+command = "terraform -chdir=infra fmt -check -recursive && terraform -chdir=infra init -backend=false -input=false && terraform -chdir=infra validate"
+
+[[case]]
+id = "P5-8"
+phase = 5
+name = "A fault in the event stream raises an incident"
+command = "uv run doco scenario F01 --seed 1 --source kafka --json"
+expect = ['"incident_raised":\s*true']
+blocking = false
+
+[[case]]
+id = "P5-9"
+phase = 5
+name = "Someone else opens the link, breaks the pipeline and watches it recover"
+manual = true
+
+[[case]]
+id = "P5-10"
+phase = 5
+name = "A public benchmark score is in the README, with its command and date"
+manual = true
