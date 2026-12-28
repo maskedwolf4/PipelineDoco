@@ -151,9 +151,14 @@ def diagnose(state: State) -> State:
     except (client.InvalidReply, client.BudgetExceeded, client.LlmError) as exc:
         return {"attempt": attempt, "diagnosis": None, **_no_reply(exc)}
     cited, known = diagnosis.evidence_ids, [item.id for item in evidence]
+    errors = []
     if not cited or not set(cited) <= set(known):
-        error = f"evidence_ids is {cited}, cite at least one of {known} and no other"
-        return {"attempt": attempt, "diagnosis": None, **_failed_reply([error])}
+        errors.append(f"evidence_ids is {cited}, cite at least one of {known} and no other")
+    # Not in the type, because the provider may refuse a schema with a range. Also false for nan.
+    if not 0 <= diagnosis.confidence <= 1:
+        errors.append(f"confidence is {diagnosis.confidence}, it must be from 0 to 1")
+    if errors:
+        return {"attempt": attempt, "diagnosis": None, **_failed_reply(errors)}
     return {
         "attempt": attempt,
         # Postgres cannot store a NUL character.

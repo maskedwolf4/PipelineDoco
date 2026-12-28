@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 import groq
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, NonNegativeInt, ValidationError
 
 from pipelinedoco.adapters import postgres
 from pipelinedoco.adapters.llm import tracing
@@ -49,9 +49,10 @@ class _Model(NamedTuple):
     output_price: float
 
 
-class _Reply(NamedTuple):
+class _Reply(BaseModel):  # checks its values, which the libraries do not
     text: str
-    tokens: tuple[int, int] | None  # input and output, None when the provider did not say
+    # Input and output, None when the provider did not say.
+    tokens: tuple[NonNegativeInt, NonNegativeInt] | None
     cut_off: bool
 
 
@@ -232,6 +233,11 @@ def _call(
             for _ in range(1 + MAX_RETRIES):
                 save(worst_case)
         raise
+    except (AttributeError, LookupError, TypeError, ValueError) as exc:
+        # An answer in another form than the provider promises is billed like any other.
+        save(worst_case)
+        name = type(exc).__name__
+        raise InvalidReply(f"{model.provider} sent an unexpected answer ({name})") from None
     save(reply.tokens or worst_case)
     return reply
 

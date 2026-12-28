@@ -328,7 +328,6 @@ def test_equal_metrics_pass(project: Path, fake_dbt: FakeDbt) -> None:
         metric(0.0000005, name="tip_total"),
         metric(1_000_000.0005),
         metric(9, model="raw.trips"),
-        metric(3, name="new_total"),
     ]
     assert check(project, fake_dbt, baseline, found) == ("passed", None, [], 3)
 
@@ -369,8 +368,56 @@ def test_missing_or_different_metric_fails(
     status, stage, errors, _ = check(project, fake_dbt, [metric(1.5)], found)
 
     assert (status, stage) == ("failed", "metrics")
-    assert len(errors) == 1
-    assert "fct_daily_revenue.fare_total 2024-01-03" in errors[0]
+    assert "fct_daily_revenue.fare_total 2024-01-03: expected 1.5" in errors[0]
+    # A value under another name, day or model is also an invented one.
+    assert all(": expected nothing, got 1.5" in error for error in errors[1:])
+    assert len(errors) <= 2
+
+
+NEXT_DAY = date(2024, 2, 1)
+
+
+@pytest.mark.parametrize(
+    ("extra", "error"),
+    [
+        (
+            metric(1_000_000.0, day=NEXT_DAY),
+            "fct_daily_revenue.fare_total 2024-02-01: expected nothing, got 1000000.0",
+        ),
+        (
+            metric(7, model="fct_zone_demand", name="checksum", day=NEXT_DAY),
+            "fct_zone_demand.checksum 2024-02-01: expected nothing, got 7.0",
+        ),
+        (metric(0, day=None), "fct_daily_revenue.fare_total: expected nothing, got 0.0"),
+        (
+            metric(3, name="new_total"),
+            "fct_daily_revenue.new_total 2024-01-03: expected nothing, got 3.0",
+        ),
+    ],
+    ids=["revenue-day", "zone-day", "no-day", "other-name"],
+)
+def test_invented_metric_fails(project: Path, fake_dbt: FakeDbt, extra: Metric, error: str) -> None:
+    """The known days are right, and the patch added rows of its own."""
+    baseline = [metric(1.5), metric(5, model="fct_zone_demand", name="checksum")]
+
+    result = check(project, fake_dbt, baseline, [*baseline, extra])
+
+    assert result == ("failed", "metrics", [error], 2)
+
+
+@pytest.mark.parametrize(
+    "values", [(1.5, 9), (9, 1.5), (1.5, 1.5)], ids=["after", "before", "same"]
+)
+def test_second_row_for_a_known_day_fails(
+    project: Path, fake_dbt: FakeDbt, values: tuple[float, float]
+) -> None:
+    """dbt's unique test sees two values in 2024-01-03 00:00 and 12:00, measuring sees one day."""
+    found = [metric(value) for value in values]
+
+    status, stage, errors, _ = check(project, fake_dbt, [metric(1.5)], found)
+
+    assert (status, stage) == ("failed", "metrics")
+    assert errors == ["fct_daily_revenue.fare_total 2024-01-03: expected 1.5, got 2 values"]
 
 
 def test_at_most_20_lines_of_differences(project: Path, fake_dbt: FakeDbt) -> None:
@@ -382,11 +429,22 @@ def test_at_most_20_lines_of_differences(project: Path, fake_dbt: FakeDbt) -> No
     assert 1 <= len("\n".join(errors).splitlines()) <= 20
 
 
-def test_a_lost_mart_column_is_a_failure_not_a_crash(project: Path, fake_dbt: FakeDbt) -> None:
-    """No dbt test needs every column of a mart, but measuring does."""
-    fake_dbt.metrics_error = duckdb.BinderException('"tip_total" not found')
+@pytest.mark.parametrize(
+    "error",
+    [
+        duckdb.BinderException('"tip_total" not found'),  # a mart without one of its columns
+        TypeError("argument must be a real number, not 'NoneType'"),  # an empty dim_zones
+        ValueError("invalid date"),  # an invented row in the year 10000
+    ],
+    ids=["lost-column", "empty-table", "far-date"],
+)
+def test_models_that_cannot_be_measured_are_a_failure_not_a_crash(
+    project: Path, fake_dbt: FakeDbt, error: Exception
+) -> None:
+    """No dbt test looks at any of these, but measuring does."""
+    fake_dbt.metrics_error = error
 
     status, stage, errors, _ = check(project, fake_dbt, [metric(1)], [])
 
     assert (status, stage) == ("failed", "metrics")
-    assert '"tip_total" not found' in "\n".join(errors)
+    assert str(error) in "\n".join(errors)

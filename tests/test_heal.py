@@ -25,6 +25,7 @@ import test_postgres_live
 from click.testing import Result
 from conftest import FAKE_SECRET, PIPELINE_DIR, CleanBuild
 from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.checkpoint.postgres import PostgresSaver
 from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 from test_agent_graph import (  # noqa: F401 - pytest needs the fixtures' names here
     DIAGNOSIS,
@@ -736,6 +737,62 @@ def test_killed_run_goes_on_where_it_stopped(
     assert store.results == {INCIDENT_ID: result}
 
 
+SAVES = range(1, 8)  # the input, the start, and then one for each of the five nodes
+
+
+def heal_killed_at_save(
+    healing: Healing, monkeypatch: pytest.MonkeyPatch, saver: type[Any], number: int
+) -> None:
+    """The run dies instead of saving this checkpoint. What the last node wrote is saved already."""
+    real, saves = saver.put, []
+
+    def put(*args: Any, **kwargs: Any) -> Any:
+        saves.append(args)
+        if len(saves) >= number:  # a dead process saves nothing later either
+            raise Killed
+        return real(*args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(saver, "put", put)
+        with pytest.raises(Killed):
+            healing.heal()
+
+
+def assert_finished_once(healing: Healing, result: HealResult) -> None:
+    assert (result.outcome, result.validation) == (Outcome.PR_OPENED, "passed")
+    assert result.attempts == 1
+    assert healing.steps() == ["diagnose", "propose"], "a paid call was made twice"
+    assert (len(healing.builds), len(healing.opened)) == (1, 1)
+    assert healing.branches() == [BRANCH]
+
+
+@pytest.mark.parametrize("number", SAVES)
+def test_run_killed_at_a_checkpoint_goes_on(
+    healing: Healing, store: Store, monkeypatch: pytest.MonkeyPatch, number: int
+) -> None:
+    heal_killed_at_save(healing, monkeypatch, InMemorySaver, number)
+    assert store.results == {}
+    assert_finished_once(healing, healing.heal())
+
+
+@pytest.mark.parametrize("number", [2, 4], ids=["started", "diagnosed"])
+def test_killed_run_never_mixes_mock_and_live(
+    healing: Healing, store: Store, monkeypatch: pytest.MonkeyPatch, number: int
+) -> None:
+    heal_killed_at_save(healing, monkeypatch, InMemorySaver, number)
+    steps = healing.steps()
+    monkeypatch.setenv("LLM_MODE", "mock")
+
+    with pytest.raises(client.LlmError, match="LLM_MODE=live"):
+        healing.heal()
+
+    assert (healing.steps(), store.results) == (steps, {})
+    monkeypatch.setenv("LLM_MODE", "live")
+    result = healing.heal()
+    assert result.llm_mode == "live"
+    assert_finished_once(healing, result)
+
+
 def test_unknown_incident_never_reaches_the_model(healing: Healing, store: Store) -> None:
     with pytest.raises(Exception, match="no-such-incident"):
         agent_package.heal("no-such-incident")
@@ -929,6 +986,26 @@ class TestLive:
         stored = postgres.incident(INCIDENT_ID)
         assert stored
         assert stored["status"] == "fix_proposed"
+
+    @pytest.mark.parametrize("number", SAVES)
+    def test_run_killed_at_a_checkpoint_goes_on(
+        self, healing: Healing, monkeypatch: pytest.MonkeyPatch, number: int
+    ) -> None:
+        heal_killed_at_save(healing, monkeypatch, PostgresSaver, number)
+        assert postgres.heal_result(INCIDENT_ID) is None
+
+        result = healing.heal()
+
+        assert_finished_once(healing, result)
+        assert postgres.heal_result(INCIDENT_ID) == result
+
+    def test_impossible_confidence_does_not_block_the_incident(self, healing: Healing) -> None:
+        healing.agent.replies["diagnose"] = [DIAGNOSIS | {"confidence": float("inf")}, DIAGNOSIS]
+
+        result = healing.heal()
+
+        assert (result.outcome, result.attempts) == (Outcome.PR_OPENED, 2)
+        assert (result.confidence, postgres.heal_result(INCIDENT_ID)) == (0.8, result)
 
     def test_second_process_waits_for_the_first(self, healing: Healing) -> None:
         """The other one finishes while this one waits, so there is nothing left to do."""

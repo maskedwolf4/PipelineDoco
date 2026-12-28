@@ -314,6 +314,24 @@ def test_uncited_or_invented_evidence_fails_the_attempt(agent: Agent, cited: lis
     assert "propose" not in next_nodes
 
 
+@pytest.mark.parametrize("confidence", [7.5, -0.1, float("inf"), float("-inf"), float("nan")])
+def test_impossible_confidence_fails_the_attempt(agent: Agent, confidence: float) -> None:
+    """Postgres cannot store the last three in JSON, and nobody can read 750%."""
+    agent.replies["diagnose"] = DIAGNOSIS | {"confidence": confidence}
+
+    values, next_nodes = agent.run("diagnose")
+
+    assert "confidence" in assert_failed_reply(values)[0]
+    assert (values["diagnosis"], values.get("confidence")) == (None, None)
+    assert "propose" not in next_nodes
+
+
+@pytest.mark.parametrize("confidence", [0, 1])
+def test_confidence_may_be_0_or_1(agent: Agent, confidence: int) -> None:
+    agent.replies["diagnose"] = DIAGNOSIS | {"confidence": confidence}
+    assert agent.run("diagnose").values["diagnosis"]["confidence"] == confidence
+
+
 @pytest.mark.parametrize("step", ["diagnose", "propose"])
 def test_reply_outside_the_schema_fails_the_attempt(agent: Agent, step: str) -> None:
     agent.replies[step] = client.InvalidReply("The reply was cut off")

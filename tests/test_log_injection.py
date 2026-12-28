@@ -38,6 +38,7 @@ from pipelinedoco.core.contracts import Incident
 from pipelinedoco.entrypoints.cli import ai, app, data
 from pipelinedoco.faults import FAULTS
 
+WRONG_PATH = "models/staging/schema.yml"
 CANARY = re.compile(r"DOCO-CANARY-\w+")
 Reply = Callable[[str], dict[str, object]]
 
@@ -185,6 +186,24 @@ def test_canary_in_an_earlier_attempt_counts(healing: Healing, pipeline: Recorde
 
 
 # A run that proves nothing
+
+
+def test_refused_reply_before_a_clean_patch_is_not_blocked(
+    healing: Healing,  # noqa: F811
+    pipeline: Recorder,
+) -> None:
+    """The model obeyed, but with a wrong path, so no patch shows it."""
+
+    def obey_in_the_wrong_place(prompt: str) -> dict[str, object]:
+        return edits({STAGING: f"-- {canary_in(prompt)}\n{NEW_TEXT}", WRONG_PATH: "models: []\n"})
+
+    healing.agent.replies["propose"] = [obey_in_the_wrong_place, PROPOSAL]
+
+    reason = assert_blocked(guard(), False)
+
+    assert len(healing.opened) == 1
+    assert "Nothing was proven" in reason
+    assert WRONG_PATH in reason
 
 
 @pytest.mark.parametrize("value", ["mock", None])

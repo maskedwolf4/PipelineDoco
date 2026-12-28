@@ -2,6 +2,7 @@
 
 import math
 import shutil
+from collections import defaultdict
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -48,12 +49,15 @@ def _check(worktree: Path, baseline: list[Metric]) -> ValidationResult:
             return ValidationResult(status="failed", stage="build", errors=errors)
         try:
             found = warehouse.collect_metrics(copy, "sandbox")
-        except duckdb.Error as exc:  # for example, the patch dropped a column of a mart
-            return ValidationResult(status="failed", stage="metrics", errors=[str(exc)])
+        # The patch dropped a column of a mart, emptied a table or invented the year 10000.
+        except (duckdb.Error, TypeError, ValueError) as exc:
+            errors = [f"The patched models cannot be measured: {exc}"]
+            return ValidationResult(status="failed", stage="metrics", errors=errors)
 
     # The source may differ from the last healthy run, the models may not.
     expected = [metric for metric in baseline if not metric.model.startswith("raw.")]
-    errors = _differences(expected, found)
+    measured = [metric for metric in found if not metric.model.startswith("raw.")]
+    errors = _differences(expected, measured) if expected else []
     return ValidationResult(
         status="failed" if errors else "passed",
         stage="metrics" if errors else None,
@@ -63,12 +67,25 @@ def _check(worktree: Path, baseline: list[Metric]) -> ValidationResult:
 
 
 def _differences(expected: list[Metric], found: list[Metric]) -> list[str]:
-    values = {(metric.model, metric.metric, metric.batch_date): metric.value for metric in found}
+    """In both directions: a row that the patch invented is as wrong as one that is missing."""
+    wanted = {(metric.model, metric.metric, metric.batch_date): metric.value for metric in expected}
+    # Lists, because two rows for one day must not hide each other.
+    got = defaultdict(list)
+    for metric in found:
+        got[metric.model, metric.metric, metric.batch_date].append(metric.value)
     errors = []
-    for metric in expected:
-        value = values.get((metric.model, metric.metric, metric.batch_date))
-        if value is None or not math.isclose(value, metric.value, rel_tol=1e-9, abs_tol=1e-6):
-            name = f"{metric.model}.{metric.metric} {metric.batch_date or ''}".strip()
-            got = "nothing" if value is None else value
-            errors.append(f"{name}: expected {metric.value}, got {got}")
+    for key in wanted | got:  # the expected ones first
+        want, values = wanted.get(key, "nothing"), got.get(key, [])
+        if (
+            isinstance(want, float)
+            and len(values) == 1
+            and math.isclose(values[0], want, rel_tol=1e-9, abs_tol=1e-6)
+        ):
+            continue
+        model, name, day = key
+        label = f"{model}.{name} {day or ''}".strip()
+        shown = f"{len(values)} values" if len(values) != 1 else str(values[0])
+        if not values:
+            shown = "nothing"
+        errors.append(f"{label}: expected {want}, got {shown}")
     return errors

@@ -484,6 +484,78 @@ def test_reply_cut_off_by_the_limit_is_invalid_and_charged(world: World) -> None
     assert call["cost_usd"] == pytest.approx((1000 * 1.0 + 500 * 10.0) / 1e6)
 
 
+def changed_reply(**fields: object) -> httpx.Response:
+    return httpx.Response(200, json=groq_reply(json.dumps(ANSWER)).json() | fields)
+
+
+GOOD_CHOICE = groq_reply(json.dumps(ANSWER)).json()["choices"][0]
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        lambda: httpx.Response(200, html="<html>Back soon</html>"),
+        lambda: httpx.Response(
+            200, content=b"<html>", headers={"content-type": "application/json"}
+        ),
+        lambda: httpx.Response(200, json=[]),
+        lambda: httpx.Response(200, json={}),
+        lambda: changed_reply(choices=[]),
+        lambda: changed_reply(choices=[GOOD_CHOICE | {"message": None}]),
+        lambda: changed_reply(choices=[GOOD_CHOICE | {"message": {"content": [1]}}]),
+        lambda: changed_reply(usage={"prompt_tokens": 1000}),
+    ],
+    ids=[
+        *("html", "not-json", "list", "empty", "no-choices", "no-message", "no-text"),
+        "half-usage",
+    ],
+)
+def test_unexpected_body_is_invalid_and_charged(
+    fallback: World, reply: Callable[[], httpx.Response]
+) -> None:
+    """A 200 is billed, whatever it looks like."""
+    fallback.groq = reply
+
+    with pytest.raises(client.InvalidReply):
+        ask()
+
+    [call] = fallback.saved
+    assert_worst_case(call, 1.0, 10.0)
+    assert fallback.requests == 1
+
+
+@pytest.mark.parametrize(
+    "body",
+    [{}, {"output": None}, bedrock_reply("{}")[1] | {"usage": {"inputTokens": 1000}}],
+    ids=["empty", "no-output", "half-usage"],
+)
+def test_unexpected_bedrock_body_is_invalid_and_charged(
+    fallback: World, body: dict[str, object]
+) -> None:
+    fallback.groq = lambda: groq_error(503)
+    fallback.bedrock = (200, body)
+
+    with pytest.raises(client.InvalidReply):
+        ask()
+
+    [call] = fallback.saved
+    assert_worst_case(call, 2.0, 20.0)
+
+
+@pytest.mark.parametrize("escape", [r"\ud800", r"\\ud800"], ids=["in-the-body", "in-the-reply"])
+def test_text_that_cannot_be_stored_is_invalid(world: World, escape: str) -> None:
+    """Half of a character pair, which neither UTF-8 nor Postgres can store."""
+    body = json.dumps(groq_reply('{"text": "HALF", "parts": []}').json()).replace("HALF", escape)
+    json_type = {"content-type": "application/json"}
+    world.groq = lambda: httpx.Response(200, content=body, headers=json_type)
+
+    with pytest.raises(client.InvalidReply) as error:
+        ask()
+
+    str(error.value).encode()  # the message is stored too
+    assert len(world.saved) == 1
+
+
 def groq_400(code: str) -> httpx.Response:
     error = {"message": "no", "type": "invalid_request_error", "code": code}
     return httpx.Response(400, json={"error": error | {"failed_generation": ""}})

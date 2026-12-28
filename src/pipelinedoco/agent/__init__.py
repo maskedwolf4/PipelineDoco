@@ -62,10 +62,13 @@ def _run(start: graph.State) -> graph.State:
     config: RunnableConfig = {"configurable": {"thread_id": start["incident_id"]}}
     with graph.checkpointer() as saver:
         healing = graph.build_graph(saver)
-        saved = healing.get_state(config)
+        saved = healing.get_state(config).values
         # Otherwise a result could say live although a part of it is mock data.
-        if (mode := saved.values.get("llm_mode", start["llm_mode"])) != start["llm_mode"]:
-            raise client.LlmError(f"This healing started with LLM_MODE={mode}, finish it that way")
-        if saved.next or not saved.values:
-            healing.invoke(None if saved.next else start, config, durability="sync")
+        if saved and saved["llm_mode"] != start["llm_mode"]:
+            raise client.LlmError(
+                f"This healing started with LLM_MODE={saved['llm_mode']}, finish it that way"
+            )
+        # Not by the state's `next`: it is also empty after a crash between two steps.
+        if "outcome" not in saved:
+            healing.invoke(None if saved else start, config, durability="sync")
         return cast(graph.State, healing.get_state(config).values)
