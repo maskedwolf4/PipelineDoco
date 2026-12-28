@@ -9,6 +9,9 @@ from typing import Literal, Protocol
 from pydantic import BaseModel, ConfigDict, Field
 
 Target = Literal["duckdb", "databricks"]
+PrMode = Literal["local", "github"]
+LlmMode = Literal["mock", "live"]
+Validation = Literal["passed", "failed", "not_run"]
 
 
 class Contract(BaseModel):
@@ -101,3 +104,50 @@ class Fault(Protocol):
     def apply(self, seed: int) -> FaultApplied: ...
 
     def revert(self) -> None: ...
+
+
+class Outcome(StrEnum):
+    PR_OPENED = "pr_opened"
+    RETRIED_OK = "retried_ok"
+    ESCALATED = "escalated"
+    NO_ACTION = "no_action"
+
+
+class Evidence(Contract):
+    id: str  # "E1", "E2"... what a diagnosis cites
+    tool: str
+    content: str  # untrusted text, already masked and trimmed
+
+
+class Diagnosis(Contract):
+    """Also the model's output schema: no defaults, because strict mode needs every field."""
+
+    cause: str
+    evidence_ids: list[str]
+    confidence: float
+    fix_in_code: bool
+
+
+class Patch(Contract):
+    diff: str  # unified diff against the commit in ValidationResult.base_sha
+
+
+class ValidationResult(Contract):
+    status: Validation
+    # Where it failed. None when it passed or did not run.
+    stage: Literal["reply", "policy", "apply", "build", "metrics"] | None = None
+    errors: list[str] = Field(default_factory=list)  # exact messages, sent back to the agent
+    metrics_compared: int = 0  # 0: there was no healthy run to compare with
+    base_sha: str | None = None
+
+
+class HealResult(Contract):
+    incident_id: str
+    outcome: Outcome
+    validation: Validation
+    attempts: int
+    cost_usd: float
+    confidence: float | None
+    pr_url: str | None  # local mode: path of the description file
+    pr_mode: PrMode
+    llm_mode: LlmMode  # a mock run is never mistaken for a real one

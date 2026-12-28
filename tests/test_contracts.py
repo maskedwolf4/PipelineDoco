@@ -1,7 +1,7 @@
 import pytest
 from pydantic import ValidationError
 
-from pipelinedoco.core.contracts import FailureKind, Metric
+from pipelinedoco.core.contracts import FailureKind, Metric, Outcome
 
 
 def test_unknown_fields_are_rejected() -> None:
@@ -17,3 +17,7 @@ def test_failure_kinds_match_the_cli_contract() -> None:
         "infrastructure",
         "silent_drift",
     }
+
+
+def test_outcomes_match_the_cli_contract() -> None:
+    assert {o.value for o in Outcome} == {"pr_opened", "retried_ok", "escalated", "no_action"}

@@ -25,6 +25,11 @@ One entry per choice that someone could reasonably question. Interviewers ask ab
 | D17 | Schema faults change all 31 daily files, row faults change one day | The fix can then reproduce the clean marts exactly, which is how a fix is scored | Change only the newest day | Proposed |
 | D18 | No uniqueness test on the zone table, although a real project would have one | The fault catalog defines F06 as silent, and this test would make it loud | Add the test and relabel F06 | Proposed |
 | D19 | `doco reset` keeps the run history and records one healthy run | Every scenario then has a clean baseline for the schema diff | Clear the history | Proposed |
+| D20 | The model returns the full new text of a model file, and plain code builds the diff | Model-written diffs often have wrong line counts, which would waste one of three attempts. `phase-2.md` asks for a unified diff, and the stored patch still is one | The model writes the diff | Proposed |
+| D21 | A patch may only change existing `.sql` files under `pipeline/models/` | Stricter than `ARCHITECTURE.md` section 9. Tests live in `schema.yml`, so no patch can touch one | Allow all of `pipeline/models/**` and compare the tests | Proposed |
+| D22 | The agent does not write its own SQL in Phase 2 | F01 does not need it. The tool exists and is attacked in tests, and is first used in Phase 3 | Let the model query from the start | Proposed |
+| D23 | dbt and the agent's queries run with DuckDB file and network access locked off | SQL could otherwise read `.env` or download extensions. Production gets the same lock, because a merged patch runs there | A list of forbidden function names | Proposed |
+| D24 | Token prices come from the environment, and live calls refuse to run without them | The model name comes from there too. A guessed or missing price would break the budget limit | A price table in the code | Proposed |
 
 ## Details
 
