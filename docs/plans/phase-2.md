@@ -585,3 +585,33 @@ def save_attempt(
 - `call_tool` uses `asyncio.run`, so call it only from synchronous graph nodes.
 - Missing tests, policy refuses: `select * from main.fct_daily_revenue`, the same without `main.`, a CTE that shadows a real table, a scalar subquery on an old table, `query('from main.fct_daily_revenue')`, `{% raw %}select 1 as a{% endraw %}`, `{{ ref() }}`, very deep parentheses (a reason, not a crash), and `violations([], {})`. Policy accepts: two chained CTEs over `ref()`.
 - Missing test, sandbox: `select * from main.stg_trips` with the renamed column ends at stage `policy`.
+
+**Briefs 2a and 2b, fixed by their tests**
+
+*2a*
+- Import modules and call through them: `server.call_tool(...)`, `client.complete(...)`, `git.show(...)`. The tests replace the first two there.
+- Nodes are named exactly `gather`, `diagnose` and `propose`. Tests stop after a named node, so nodes added in 2c should not affect them.
+- `graph.py` holds `triage`, `build_graph`, `ProposedEdits` and a new `checkpointer()`. That is a context manager yielding a `PostgresSaver` on `POSTGRES_URL`, with `setup()` done and the strict serializer. The brief named no function for this.
+- `triage` sends an unknown kind to `escalate`.
+- `gather` calls all tools except `run_readonly_sql`. A failing tool, or a node without a model, does not stop the run. Read `failure_kind` and `failed_node` from the first matching line of `get_incident`, because the error text can contain fake ones.
+- Trimmed evidence contains the word "trimmed". Stored evidence totals 5,000 to 11,000 characters when every tool returns 8,000. Untrimmed evidence appears word for word, so no HTML escaping.
+- Blocks are `<untrusted id=E1 tool=... nonce=...>` to `</untrusted>`, in the user prompt only. The nonce has at least 8 characters and is new for each prompt.
+- The diagnosis text in the propose prompt goes in its own untrusted block and is trimmed too, because it can be 9,000 characters.
+- `client.InvalidReply` fails the attempt at stage `reply`. So do an edit that changes nothing and a path containing a NUL character. `patch` is then None.
+- `attempt` is 1 after the first diagnosis.
+- The propose prompt mentions `ref(`, `source(`, `{%` and `config(`, as the plan now says.
+
+*2b*
+- `passed` with `base_sha=None` raises `ValueError`.
+- `RuntimeError` is raised for a missing or empty `GITHUB_TOKEN` or `GITHUB_REPO` (naming it, before anything happens), a failed push, and a failed request (with the status code). Messages are masked, and no cause may show the token. `PatchError` passes through.
+- The push header is `Authorization: Basic base64("x-access-token:<token>")`. Only the `doco/heal-...` branch is pushed, in one `git push`.
+- The commit's author and committer are both PipelineDoco. The owner's hooks and signing never run.
+- With `metrics_compared` 0, the description contains "no healthy run". It names only the LLM mode that was used.
+- The pull request title and commit message contain no log or model text.
+- The pull request body equals the saved description file.
+
+**Added by the lead**
+
+- `open_pull_request(incident, diagnosis, evidence, patch, validation, cost_usd, llm_mode, mode)`: `evidence` is `list[Evidence]`. The description shows the ID, tool and text of each cited piece, because an ID alone tells a reviewer nothing.
+- Opening the same pull request twice is safe, so a run can resume after a crash. The commit's dates are the incident's `created_at`, which gives the same commit again. When GitHub answers 422 because the pull request exists, the opener looks it up by branch and returns its address.
+- An edit to a file whose evidence was trimmed fails at stage `reply`: the model never saw the whole file, so its new text would delete the rest.

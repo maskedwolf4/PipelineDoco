@@ -8,8 +8,8 @@ import socket
 import sys
 import time
 import traceback
-from collections.abc import Callable
-from contextlib import nullcontext
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager, nullcontext
 from types import SimpleNamespace
 
 import httpx
@@ -554,3 +554,28 @@ def test_tracing_with_keys_uses_the_incident_as_trace(
         ("diagnose", "generation", {"trace_id": TRACE_ID})
     ]
     assert flushed == [True]
+
+
+def test_error_in_a_span_reaches_langfuse_masked(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: list[object] = []
+
+    @contextmanager
+    def start(**span: object) -> Iterator[SimpleNamespace]:
+        try:
+            yield SimpleNamespace(update=lambda **fields: seen.append(fields))
+        except Exception as exc:  # the real one stores the text of an error that passes it
+            seen.append(everything_shown(exc))
+            raise
+
+    langfuse = SimpleNamespace(start_as_current_observation=start)
+    monkeypatch.setitem(sys.modules, "langfuse", SimpleNamespace(get_client=lambda: langfuse))
+    monkeypatch.setenv("LANGFUSE_PUBLIC_KEY", "fake-langfuse-public")
+    monkeypatch.setenv("LANGFUSE_SECRET_KEY", "fake-langfuse-secret")
+
+    with pytest.raises(RuntimeError, match="refused"), tracing.span("diagnose", INCIDENT):
+        raise RuntimeError(f"refused {GROQ_KEY}")
+
+    assert "refused" in str(seen)  # the trace still tells what went wrong
+    assert GROQ_KEY not in str(seen)
