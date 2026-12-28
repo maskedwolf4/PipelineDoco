@@ -6,11 +6,11 @@ Only the lead agent updates this file, after every pass, so a new session can co
 
 - **Phase:** 2
 - **Branch:** `phase-2`, created from `phase-1`
-- **Wave:** all built, fixing what the first verification found
-- **Cases in progress and their agents:** data-engineer: `sandbox/`. ai-engineer: `agent/`, `cli/ai.py`, LLM client
+- **Wave:** all built, last hardening before the second verification
+- **Cases in progress and their agents:** data-engineer: the policy refuses new comments (P2-6 hardening)
 - **Failed tries:** 0
-- **Blocker:** Groq rejects the key that is in `.env` since 2026-12-28 17:33. P2-2, P2-3 and P2-6 need a working one
-- **Next step:** integrate the fixes, run the live cases, ask the verifier again, then stop. The owner decides when phase 3 starts
+- **Blocker:** none. The Groq key works since 2026-12-28 19:01
+- **Next step:** final checks and second verification, then stop. The owner decides when phase 3 starts
 
 ## Phases
 
@@ -39,3 +39,5 @@ One line per finished case: date, case, commit and what was learned.
 - 2026-12-28, second verification: FINAL. P1-7 skipped (no Databricks values), P1-8 is for the owner.
 - 2026-12-28, P2-1, P2-4 and P2-5: pass without a model. P2-5 first failed after P2-4, because its test write used a column that the fault renames.
 - 2026-12-28, first verification of phase 2: 698 tests passed, and the verifier still got a pull request with an invented day of revenue. The sandbox compared only the numbers it expected.
+- 2026-12-28, P2-2 and P2-3: pass with the live model, first attempt, one changed line each, about $0.0025 per repair.
+- 2026-12-28, P2-6: failed in its first live run, because the model added a comment that the log asked for. Fixed by keeping log text away from the step that writes the patch, not by stronger wording.
