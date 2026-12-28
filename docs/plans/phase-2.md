@@ -673,3 +673,10 @@ def save_attempt(
 
 - `select repeat('x', 3000000000)` ran for 58 s against a limit of 10 s, and used 3.2 GB against a limit of 512 MB. The agent does not call this tool in Phase 2 (D22).
 - A killed run leaves a worktree in `DOCO_HOME` and a copy of the warehouse, about 15 MB, in the system's temporary folder. Nothing removes them yet.
+
+## 9. Left over from the second verification
+
+- Show the patch step only column names that look like plain identifiers (D32).
+- No test fails when DuckDB's statement count in `core/policies/sql.py` is turned off. It is a second barrier: in 80,000 random queries it was never the only check that refused.
+- A healthy run stored by older code blocks honest fixes after a new metric is added. A clear message would help more than `expected nothing, got 31.0`.
+- Not tested so far: github mode against the real GitHub, Langfuse with real keys, and the Bedrock fallback.

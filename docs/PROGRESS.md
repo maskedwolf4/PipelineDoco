@@ -6,18 +6,18 @@ Only the lead agent updates this file, after every pass, so a new session can co
 
 - **Phase:** 2
 - **Branch:** `phase-2`, created from `phase-1`
-- **Wave:** all built, last hardening before the second verification
-- **Cases in progress and their agents:** data-engineer: the policy refuses new comments (P2-6 hardening)
+- **Wave:** none. Phase 2 is final, stopped at the owner's request before phase 3
+- **Cases in progress and their agents:** none
 - **Failed tries:** 0
-- **Blocker:** none. The Groq key works since 2026-12-28 19:01
-- **Next step:** final checks and second verification, then stop. The owner decides when phase 3 starts
+- **Blocker:** phase 3 waits for the owner's go-ahead, and for a Groq plan that allows more than 100 requests a day
+- **Next step:** after the go-ahead, create `phase-3` from `phase-2`, plan it, and start with sections 8 and 9 of `docs/plans/phase-2.md`
 
 ## Phases
 
 | Phase | State | Verifier | Owner sign-off |
 |---|---|---|---|
 | 1. A pipeline you can break | Final, code at 8ce1f51 | FINAL, 2026-12-28, lowest score 9 | |
-| 2. An agent that fixes one failure | In progress | NOT FINAL, first pass on 2026-12-28 | |
+| 2. An agent that fixes one failure | Final, code at d3caa64 | FINAL, 2026-12-28, lowest score 8 | |
 | 3. RAG, evals and guardrails | Not started | | |
 | 4. Fine-tuning and MLOps | Not started | | |
 | 5. Ship it | Not started | | |
@@ -41,3 +41,5 @@ One line per finished case: date, case, commit and what was learned.
 - 2026-12-28, first verification of phase 2: 698 tests passed, and the verifier still got a pull request with an invented day of revenue. The sandbox compared only the numbers it expected.
 - 2026-12-28, P2-2 and P2-3: pass with the live model, first attempt, one changed line each, about $0.0025 per repair.
 - 2026-12-28, P2-6: failed in its first live run, because the model added a comment that the log asked for. Fixed by keeping log text away from the step that writes the patch, not by stronger wording.
+- 2026-12-28, last hardening of phase 2: DuckDB and sqlglot read `//*` differently, which could hide a `drop table` in a patch. Both must agree now (d3caa64).
+- 2026-12-28, second verification of phase 2: FINAL. Three renamed columns that no case uses were repaired live on the first attempt, identical to clean data. P2-7 is for the owner.

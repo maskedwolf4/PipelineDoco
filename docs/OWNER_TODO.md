@@ -32,6 +32,8 @@ Only you can do these. The lead adds to this list as work goes on. Results so fa
      This path was only tested against a stand-in for GitHub, so the first real run may show something new.
   5. Open the address in `pr_url`. Check that you agree with the diagnosis and that the change fits it.
   6. **Close it without merging.** The fault exists only in your local test data. On clean data, the merged change would break the pipeline.
+- **After every update of the code,** run `uv run doco reset` once before `doco heal`. An older healthy run lacks new measurements, and
+  every honest repair would then be refused.
 - **Optional clean-up.** Every local healing leaves a branch `doco/heal-...` and a description in `.doco/prs/`. Look at one, then delete them:
   `git branch --list 'doco/*' --format='%(refname:short)' | xargs git branch -D`
 
@@ -42,6 +44,7 @@ Only you can do these. The lead adds to this list as work goes on. Results so fa
 - **Decisions D20 to D33** are `Proposed` too. Look hardest at these:
   - D21: a patch may only change existing `.sql` models. This is stricter than `ARCHITECTURE.md` section 9.
   - D27, D29 and D32: what the automatic checks cannot catch. When you review a pull request, look for results written in as numbers,
-    conditions on a date or on chance, new or retyped columns, and text that does not belong there.
+    conditions on a date or on chance, new or retyped columns, and text that does not belong there. Also look at the source column
+    names that are listed: whoever names a source column can speak to the step that writes the patch.
   - D28: a healing that stopped because of a bad key or the budget is final for that incident.
 - **Sign off phases 1 and 2** in `docs/PROGRESS.md`, then merge `phase-1` and `phase-2` into `main` yourself. Nothing has been pushed.
