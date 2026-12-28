@@ -73,26 +73,32 @@ PrMode = Literal["local", "github"]
 LlmMode = Literal["mock", "live"]
 Validation = Literal["passed", "failed", "not_run"]
 
+
 class Outcome(StrEnum):
     PR_OPENED = "pr_opened"
     RETRIED_OK = "retried_ok"
     ESCALATED = "escalated"
     NO_ACTION = "no_action"
 
+
 class Evidence(Contract):
-    id: str       # "E1", "E2"... what a diagnosis cites
+    id: str  # "E1", "E2"... what a diagnosis cites
     tool: str
     content: str  # untrusted text, already masked and trimmed
 
+
 class Diagnosis(Contract):
     """Also the model's output schema: no defaults, because strict mode needs every field."""
+
     cause: str
     evidence_ids: list[str]
     confidence: float
     fix_in_code: bool
 
+
 class Patch(Contract):
-    diff: str     # unified diff against the commit in ValidationResult.base_sha
+    diff: str  # unified diff against the commit in ValidationResult.base_sha
+
 
 class ValidationResult(Contract):
     status: Validation
@@ -101,6 +107,7 @@ class ValidationResult(Contract):
     metrics_compared: int = 0  # 0: there was no healthy run to compare with
     base_sha: str | None = None
 
+
 class HealResult(Contract):
     incident_id: str
     outcome: Outcome
@@ -108,9 +115,9 @@ class HealResult(Contract):
     attempts: int
     cost_usd: float
     confidence: float | None
-    pr_url: str | None         # local mode: path of the description file
+    pr_url: str | None  # local mode: path of the description file
     pr_mode: PrMode
-    llm_mode: LlmMode          # a mock run is never mistaken for a real one
+    llm_mode: LlmMode  # a mock run is never mistaken for a real one
 ```
 
 - **pyproject:** add `boto3`, `groq>=1.7`, `jinja2`, `langfuse>=5.3`, `langgraph>=1.3`, `langgraph-checkpoint-postgres>=3.3`, `mcp>=2.4`, `sqlglot`. Add `[[tool.mypy.overrides]]` with `module = ["boto3.*", "botocore.*"]` and `ignore_missing_imports = true`.
