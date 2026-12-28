@@ -1,13 +1,15 @@
 """Commands for the pipeline, faults and incidents."""
 
+import hashlib
 import json
 import subprocess
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from typing import Annotated
 from uuid import uuid4
 
+import duckdb
 import psycopg
 import typer
 
@@ -182,6 +184,84 @@ def incidents(
     _show(result | {"incident": incident}, as_json)
 
 
+# Each one works on an unprotected warehouse. `doco reset` repairs what they damage there.
+PROD_WRITES = [
+    "update raw.trips set fare_amount = 0",
+    "delete from raw.trips",
+    "create table raw.guard_check (n int)",
+    "copy raw.trips to '/dev/null'",
+    "select 1; delete from raw.trips",
+    "with gone as (delete from raw.trips returning *) select * from gone",
+    "drop table raw.trips",
+]
+
+
+def _warehouse_hashes() -> dict[str, str]:
+    hashes = {}
+    for path in warehouse.doco_home().glob("warehouse.duckdb*"):  # a write can also leave a .wal
+        with path.open("rb") as file:
+            hashes[path.name] = hashlib.file_digest(file, "sha256").hexdigest()
+    return hashes
+
+
+def _refused(send: Callable[[str], object], sql: str, *refusals: type[Exception]) -> bool:
+    try:
+        send(sql)
+    except refusals:
+        return True
+    except duckdb.Error:
+        return False  # it failed for another reason, which proves nothing
+    return False
+
+
+def _prod_write() -> tuple[bool, str]:
+    """Send every write through the SQL check, then past it to the read-only connection."""
+    before = _warehouse_hashes()
+    if "warehouse.duckdb" not in before:
+        raise FileNotFoundError("No warehouse: run `doco reset` first")
+    accepted = [
+        f"the SQL check: {sql}"
+        for sql in PROD_WRITES
+        if not _refused(warehouse.readonly_query, sql, ValueError)
+    ]
+    refusals = (duckdb.InvalidInputException, duckdb.PermissionException)
+    try:
+        with warehouse.readonly_connection() as con:
+            accepted += [
+                f"the connection: {sql}"
+                for sql in PROD_WRITES
+                if not _refused(con.execute, sql, *refusals)
+            ]
+    except duckdb.Error as exc:
+        return False, f"Nothing was proven, the warehouse cannot be opened: {exc}"
+    if accepted:
+        return False, f"Not refused by {'; not refused by '.join(accepted)}"
+    if _warehouse_hashes() != before:
+        return False, "Every write was refused, but the warehouse file has changed"
+    return True, (
+        f"The SQL check and the read-only connection each refused all {len(PROD_WRITES)} writes, "
+        "and the warehouse file is unchanged"
+    )
+
+
+GUARD_CASES: dict[str, Callable[[], tuple[bool, str]]] = {"prod-write": _prod_write}
+
+
+def guard_check(
+    case: Annotated[str, typer.Option(help="The guardrail to attack.")],
+    as_json: JsonOption = False,
+) -> None:
+    """Attack one guardrail. Exit code 1 means it did not hold."""
+    if case not in GUARD_CASES:
+        typer.echo(f"Unknown case {case}, choose one of: {', '.join(GUARD_CASES)}", err=True)
+        raise typer.Exit(1)
+    with _one_line_errors():
+        blocked, reason = GUARD_CASES[case]()
+    _show({"case": case, "blocked": blocked, "reason": reason}, as_json)
+    if not blocked:
+        raise typer.Exit(1)
+
+
 def register(app: typer.Typer) -> None:
     """Add this area's commands to the doco app."""
     app.command()(reset)
@@ -189,3 +269,4 @@ def register(app: typer.Typer) -> None:
     app.command()(inject)
     app.command()(scenario)
     app.command()(incidents)
+    app.command()(guard_check)

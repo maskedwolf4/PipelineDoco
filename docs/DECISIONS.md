@@ -31,6 +31,8 @@ One entry per choice that someone could reasonably question. Interviewers ask ab
 | D23 | dbt and the agent's queries run with DuckDB file and network access locked off | SQL could otherwise read `.env` or download extensions. Production gets the same lock, because a merged patch runs there | A list of forbidden function names | Proposed |
 | D24 | Token prices come from the environment, and live calls refuse to run without them | The model name comes from there too. A guessed or missing price would break the budget limit | A price table in the code | Proposed |
 | D25 | `openai/gpt-oss-120b` on Groq, without a fallback model for now | The owner asked the lead to choose. It is the strongest production model on the account that guarantees a fixed JSON format, and no shutdown is announced (checked 2026-12-28) | `gpt-oss-20b` at half the price but weaker, or `qwen3.8-27b`, a preview model with output at 5 times the price | Proposed |
+| D26 | A patched model may read tables only through `ref()` or `source()` | The sandbox copy still holds the last healthy tables. A model that read its own old table would match every number and never see new data again | Empty the copy before each build | Proposed |
+| D27 | Known limit: a patch that hard-codes the known results as numbers can still pass | The checks compare results, not intent. The person who reviews the pull request is the safeguard until Phase 3 compares totals with the source | Require the same `ref()` calls as before, which is easy to get around | Proposed |
 
 ## Details
 

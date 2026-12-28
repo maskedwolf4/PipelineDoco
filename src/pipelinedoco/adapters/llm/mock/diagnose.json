@@ -1,0 +1,9 @@
+{
+  "source": "handwritten",
+  "reply": {
+    "cause": "Mock mode: no model was called, so the cause is unknown.",
+    "evidence_ids": ["E1"],
+    "confidence": 0,
+    "fix_in_code": true
+  }
+}

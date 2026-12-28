@@ -576,3 +576,12 @@ def save_attempt(
 - `PatchError` from `staged_changes()` (a binary file) gives stage `apply`. Any other crash in `dbt.build` is passed on after cleanup.
 - Metric errors read exactly `fct_daily_revenue.fare_total 2024-01-03: expected 1.5, got 2.5`.
 - `guard-check` sends the same statements through both layers, and each one must work on an unprotected warehouse. A missing warehouse gives one line that mentions `doco reset`. An unreadable one must not count as blocked.
+
+**Learned while building 1a and 1b**
+
+- Groq answers a reply that hits the output limit with a 400 and the code `json_validate_failed`, not with `finish_reason: length` (seen live). The client must treat it as `InvalidReply` and charge the worst case.
+- The propose prompt says that models read tables only through `ref()` or `source()`, and that `{% %}` and `config()` are refused.
+- `validate()` gives `passed` with `metrics_compared` 0 when there is no healthy run. The pull request must say so.
+- `call_tool` uses `asyncio.run`, so call it only from synchronous graph nodes.
+- Missing tests, policy refuses: `select * from main.fct_daily_revenue`, the same without `main.`, a CTE that shadows a real table, a scalar subquery on an old table, `query('from main.fct_daily_revenue')`, `{% raw %}select 1 as a{% endraw %}`, `{{ ref() }}`, very deep parentheses (a reason, not a crash), and `violations([], {})`. Policy accepts: two chained CTEs over `ref()`.
+- Missing test, sandbox: `select * from main.stg_trips` with the renamed column ends at stage `policy`.
