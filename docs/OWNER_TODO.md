@@ -2,7 +2,7 @@
 
 Only you can do these. The lead adds to this list as work goes on. Results so far are **dev set only**.
 
-## Needed before live cases can run
+## Needed soon
 
 1. **LLM access: done for phase 2.** The key works, and the lead set the model and its prices in `.env` (D25).
    - Set a spending limit in Groq's console, as a second line of defence behind the budget in `.env`.
@@ -22,11 +22,26 @@ Only you can do these. The lead adds to this list as work goes on. Results so fa
 
 - **P1-8.** Explain each dbt model and each fault out loud without notes. The models are in `pipeline/models/`, the faults in
   `src/pipelinedoco/faults/__init__.py`. To see one break: `uv run doco scenario F01 --seed 1`, then `uv run doco incidents --latest`.
+- **P2-7.** Review one real pull request on GitHub.
+  1. Merge `phase-2` into `main` and push `main`. The command refuses to run from a commit that is not on GitHub's `main`,
+     because the pull request would publish your local commits.
+  2. Protect `main` on GitHub so that it needs your review.
+  3. Create a fine-grained token for this one repository, with write access to contents and pull requests. In `.env`, set
+     `GITHUB_TOKEN`, and `GITHUB_REPO=maskedwolf4/PipelineDoco`.
+  4. On `main`, run `LLM_MODE=live uv run doco scenario F01 --seed 1 --heal --pr-mode github --json`. It costs less than one cent.
+     This path was only tested against a stand-in for GitHub, so the first real run may show something new.
+  5. Open the address in `pr_url`. Check that you agree with the diagnosis and that the change fits it.
+  6. **Close it without merging.** The fault exists only in your local test data. On clean data, the merged change would break the pipeline.
+- **Optional clean-up.** Every local healing leaves a branch `doco/heal-...` and a description in `.doco/prs/`. Look at one, then delete them:
+  `git branch --list 'doco/*' --format='%(refname:short)' | xargs git branch -D`
 
 ## Review and decide
 
 - **Decisions D16 to D19** in `docs/DECISIONS.md` are `Proposed`. Look hardest at D18: no test checks that taxi zones are unique,
   because the fault catalog defines F06 as silent.
-- **`docs/plans/phase-2.md`** is a draft. Its questions 1 to 3 change the design: who builds the diff, a stricter patch policy than
-  `ARCHITECTURE.md` section 9, and whether the model may write its own SQL in phase 2.
-- **Sign off phase 1** in `docs/PROGRESS.md`, then merge `phase-1` into `main` yourself. Nothing has been pushed.
+- **Decisions D20 to D33** are `Proposed` too. Look hardest at these:
+  - D21: a patch may only change existing `.sql` models. This is stricter than `ARCHITECTURE.md` section 9.
+  - D27, D29 and D32: what the automatic checks cannot catch. When you review a pull request, look for results written in as numbers,
+    conditions on a date or on chance, new or retyped columns, and text that does not belong there.
+  - D28: a healing that stopped because of a bad key or the budget is final for that incident.
+- **Sign off phases 1 and 2** in `docs/PROGRESS.md`, then merge `phase-1` and `phase-2` into `main` yourself. Nothing has been pushed.
