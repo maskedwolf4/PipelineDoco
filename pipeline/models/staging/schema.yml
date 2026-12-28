@@ -1,0 +1,43 @@
+models:
+  - name: stg_trips
+    columns:
+      - name: trip_id
+        data_tests: [unique, not_null]
+      - name: pickup_at
+        data_tests: [not_null]
+      - name: pickup_zone_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_zones')
+                field: zone_id
+      - name: dropoff_zone_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_zones')
+                field: zone_id
+      - name: payment_type
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [0, 1, 2, 3, 4, 5, 6]
+                quote: false
+      - name: trip_distance
+        data_tests: [not_null]
+      - name: fare_amount
+        data_tests: [not_null]
+      - name: tip_amount
+        data_tests: [not_null]
+      - name: tolls_amount
+        data_tests: [not_null]
+      - name: total_amount
+        data_tests: [not_null]
+
+  - name: stg_zones
+    columns:
+      - name: zone_id
+        data_tests: [not_null]

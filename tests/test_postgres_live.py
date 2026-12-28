@@ -12,10 +12,7 @@ import psycopg
 import pytest
 from dotenv import dotenv_values
 
-# isort: split
 from pipelinedoco.adapters import postgres
-
-# isort: split
 from pipelinedoco.core.contracts import (
     FailureKind,
     Incident,
@@ -142,3 +139,17 @@ def test_failed_save_leaves_no_partial_run() -> None:
         postgres.save_run(incident_output("run-1", 0), incident_for("no-such-run"))
 
     assert [count(t) for t in ("pipeline_runs", "schema_snapshots", "incidents")] == [0, 0, 0]
+
+
+def test_latest_incident_round_trip() -> None:
+    assert postgres.latest_incident() is None
+    older = incident_for("run-1")
+    newer = incident_for("run-2").model_copy(update={"created_at": START + timedelta(hours=1)})
+    # The newest is saved first, so returning the last row written would be wrong.
+    postgres.save_run(incident_output("run-2", 1), newer)
+    postgres.save_run(incident_output("run-1", 0), older)
+
+    row = postgres.latest_incident()
+
+    assert row is not None
+    assert Incident.model_validate(row) == newer

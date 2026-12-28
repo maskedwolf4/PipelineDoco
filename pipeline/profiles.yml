@@ -1,0 +1,8 @@
+pipelinedoco:
+  target: duckdb
+  outputs:
+    duckdb:
+      type: duckdb
+      path: "{{ env_var('DOCO_DUCKDB_PATH') }}"
+      schema: main
+      threads: 4

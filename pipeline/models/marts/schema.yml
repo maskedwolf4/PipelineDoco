@@ -1,0 +1,15 @@
+models:
+  - name: fct_daily_revenue
+    description: One row per pickup date.
+    columns:
+      - name: trip_date
+        data_tests: [unique, not_null]
+
+  - name: fct_zone_demand
+    description: Trips and fares per pickup date and pickup zone.
+    columns:
+      - name: trip_date
+        data_tests: [not_null]
+
+  - name: dim_zones
+    description: Taxi zones with their borough.

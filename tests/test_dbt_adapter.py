@@ -10,8 +10,20 @@ import duckdb
 import pytest
 from conftest import PIPELINE_DIR, CleanBuild
 
-# isort: split
 from pipelinedoco.adapters import dbt, warehouse
+
+DECIMALS = ("trip_distance", "fare_amount", "tip_amount", "tolls_amount", "total_amount")
+ZONE_KEYS = ("pickup_zone_id", "dropoff_zone_id")
+
+
+def stand_in_dbt(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, script: str) -> Path:
+    """Put a shell script where the adapter looks for dbt: next to the Python that runs it."""
+    command = tmp_path / "bin/dbt"
+    command.parent.mkdir()
+    command.write_text(script)
+    command.chmod(0o755)
+    monkeypatch.setattr(sys, "executable", str(command.with_name("python")))
+    return command
 
 
 def dbt_result(unique_id: str, status: str, message: str | None) -> dict[str, object]:
@@ -90,14 +102,12 @@ def test_stale_run_results_are_not_read(tmp_path: Path, monkeypatch: pytest.Monk
             }
         )
     )
-    command = tmp_path / "bin/dbt"
-    command.parent.mkdir()
-    command.write_text(
+    command = stand_in_dbt(
+        tmp_path,
+        monkeypatch,
         f'#!/bin/sh\nmkdir -p "$DBT_TARGET_PATH"\n'
-        f'cp "{results}" "$DBT_TARGET_PATH/run_results.json"\nexit 1\n'
+        f'cp "{results}" "$DBT_TARGET_PATH/run_results.json"\nexit 1\n',
     )
-    command.chmod(0o755)
-    monkeypatch.setattr(sys, "executable", str(command.with_name("python")))
     args = (tmp_path, tmp_path / "warehouse.duckdb", tmp_path / "dbt")
 
     failures = dbt.build(*args)
@@ -111,3 +121,58 @@ def test_stale_run_results_are_not_read(tmp_path: Path, monkeypatch: pytest.Monk
 
     assert (crash.node, crash.kind) == ("dbt", "model")
     assert "Could not find profile" in crash.message
+
+
+def test_dbt_gets_no_secrets(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Model SQL can read the environment with env_var(), and later phases run generated SQL."""
+    secrets = {
+        "POSTGRES_URL": "postgresql://fake-user:fake-password@127.0.0.1:1/none",
+        "GROQ_API_KEY": "fake-groq-key",
+        "GITHUB_TOKEN": "fake-github-token",
+    }
+    for name, value in secrets.items():
+        monkeypatch.setenv(name, value)
+    seen = tmp_path / "environment.txt"
+    stand_in_dbt(tmp_path, monkeypatch, f'#!/bin/sh\nenv > "{seen}"\nexit 1\n')
+
+    dbt.build(tmp_path, tmp_path / "warehouse.duckdb", tmp_path / "dbt")
+
+    environment = seen.read_text()
+    assert "DOCO_DUCKDB_PATH=" in environment
+    assert [text for item in secrets.items() for text in item if text in environment] == []
+
+
+def test_dbt_project_keeps_its_tests(clean_build: CleanBuild) -> None:
+    [manifest] = clean_build.db_path.parent.rglob("manifest.json")
+    tests = [n for n in json.loads(manifest.read_text())["nodes"].values() if "test_metadata" in n]
+    # A test that only warns, or skips some rows, does not count.
+    strict = {
+        (
+            n["test_metadata"]["name"],
+            n["attached_node"].split(".")[-1],
+            n["test_metadata"]["kwargs"]["column_name"],
+        ): n
+        for n in tests
+        if n["config"]["severity"].lower() == "error" and not n["config"]["where"]
+    }
+
+    expected = {
+        ("unique", "stg_trips", "trip_id"),
+        ("unique", "fct_daily_revenue", "trip_date"),
+        *(
+            ("not_null", "stg_trips", column)
+            for column in ("trip_id", "pickup_at", *ZONE_KEYS, "payment_type", *DECIMALS)
+        ),
+        ("not_null", "stg_zones", "zone_id"),
+        ("not_null", "fct_daily_revenue", "trip_date"),
+        ("not_null", "fct_zone_demand", "trip_date"),
+        *(("relationships", "stg_trips", column) for column in ZONE_KEYS),
+        ("accepted_values", "stg_trips", "payment_type"),
+    }
+    assert expected - strict.keys() == set()
+    for column in ZONE_KEYS:
+        relationship = strict["relationships", "stg_trips", column]
+        assert "model.pipelinedoco.stg_zones" in relationship["depends_on"]["nodes"]
+        assert relationship["test_metadata"]["kwargs"]["field"] == "zone_id"
+    accepted = strict["accepted_values", "stg_trips", "payment_type"]["test_metadata"]["kwargs"]
+    assert (accepted["values"], accepted["quote"]) == ([0, 1, 2, 3, 4, 5, 6], False)

@@ -6,17 +6,17 @@ Only the lead agent updates this file, after every pass, so a new session can co
 
 - **Phase:** 1
 - **Branch:** `phase-1`
-- **Wave:** none, not started
-- **Cases in progress and their agents:** none
+- **Wave:** 2, faults and detector
+- **Cases in progress and their agents:** P1-2 to P1-6. data-engineer 1: `faults/` and `cli/data.py`. data-engineer 2: `detector/` and `adapters/postgres.py`
 - **Failed tries:** 0
-- **Blocker:** none
-- **Next step:** build step 1 in `docs/phases/phase-1.md`
+- **Blocker:** none for phase 1. From phase 2 on, live cases need an LLM key, see `docs/OWNER_TODO.md`
+- **Next step:** integrate wave 2, then run P1-2 to P1-6
 
 ## Phases
 
 | Phase | State | Verifier | Owner sign-off |
 |---|---|---|---|
-| 1. A pipeline you can break | Not started | | |
+| 1. A pipeline you can break | In progress | | |
 | 2. An agent that fixes one failure | Not started | | |
 | 3. RAG, evals and guardrails | Not started | | |
 | 4. Fine-tuning and MLOps | Not started | | |
@@ -32,3 +32,5 @@ Record every round, including the ones that did not help. Always write counts.
 ## Log
 
 One line per finished case: date, case, commit and what was learned.
+
+- 2026-12-28, P1-1: passes in 23 s. SQL in DuckDB can read local files, so the Phase 2 sandbox must turn off file access.

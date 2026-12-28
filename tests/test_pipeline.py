@@ -12,7 +12,6 @@ import duckdb
 import pytest
 from conftest import CleanBuild
 
-# isort: split
 from pipelinedoco.adapters import warehouse
 
 # Ends when stdin closes. The alarm ends it, and the read below, if the test never gets that far.

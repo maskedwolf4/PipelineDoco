@@ -1,0 +1,200 @@
+"""The landing files and the local DuckDB warehouse."""
+
+import os
+import shutil
+import urllib.request
+from datetime import date, timedelta
+from pathlib import Path
+
+import duckdb
+
+from pipelinedoco.core.contracts import Metric, NodeResult, SchemaSnapshot
+
+REPO = Path(__file__).parents[3]
+DATA = REPO / "data"
+TRIPS_URL = "https://d37ci6vzurychx.cloudfront.net/trip-data/yellow_tripdata_2024-01.parquet"
+ZONES_URL = "https://d37ci6vzurychx.cloudfront.net/misc/taxi_zone_lookup.csv"
+
+BATCH_DAYS = [date(2024, 1, 1) + timedelta(days=n) for n in range(31)]
+RELATIONS = ("trips", "zones")
+
+
+def doco_home() -> Path:
+    return Path(os.environ.get("DOCO_HOME") or REPO / ".doco")
+
+
+def _landing() -> Path:
+    landing = doco_home() / "landing"
+    if not landing.is_dir():
+        raise FileNotFoundError("No landing files: run `doco reset` first")
+    return landing
+
+
+def _cached(url: str) -> str:
+    """Path of the file in data/, downloaded only when it is not there yet."""
+    path = DATA / url.rsplit("/", 1)[1]
+    if not path.exists():
+        DATA.mkdir(exist_ok=True)
+        part = path.with_name(path.name + ".part")
+        with (
+            urllib.request.urlopen(url, timeout=30) as response,  # noqa: S310 - fixed https URL
+            part.open("wb") as file,
+        ):
+            shutil.copyfileobj(response, file)
+            expected = response.headers["Content-Length"]
+        if str(part.stat().st_size) != expected:
+            raise OSError(f"Download of {url} is incomplete, try again")
+        os.replace(part, path)
+    return str(path)
+
+
+def prepare_clean() -> None:
+    """Sample 100,000 January trips into one file per day. Does nothing if clean/ exists."""
+    clean = doco_home() / "clean"
+    if clean.exists():
+        return
+    trips, zones = _cached(TRIPS_URL), _cached(ZONES_URL)
+    building = clean.with_name("clean.tmp")
+    if building.exists():
+        shutil.rmtree(building)
+    for relation in RELATIONS:
+        (building / relation).mkdir(parents=True)
+    spill = building / "spill"
+    with duckdb.connect(config={"memory_limit": "1GB", "temp_directory": str(spill)}) as con:
+        # Choose row numbers first: sorting whole rows would not fit in the memory limit.
+        con.execute(
+            """
+            create table chosen as
+            select file_row_number as n
+            from read_parquet(?, file_row_number = true)
+            where tpep_pickup_datetime >= '2024-01-01' and tpep_pickup_datetime < '2024-02-01'
+            order by md5('42:' || file_row_number)
+            limit 100000
+            """,
+            [trips],
+        )
+        con.execute(
+            """
+            create table sample as
+            select t.* exclude (file_row_number), md5('2024-01:' || t.file_row_number) as trip_id
+            from read_parquet(?, file_row_number = true) t
+            join chosen on chosen.n = t.file_row_number
+            """,
+            [trips],
+        )
+        for day in BATCH_DAYS:
+            con.sql(
+                "from sample where tpep_pickup_datetime::date = ? order by trip_id", params=[day]
+            ).write_parquet(str(building / "trips" / f"{day}.parquet"))
+        con.sql("from read_csv(?)", params=[zones]).write_parquet(
+            str(building / "zones" / "zones.parquet")
+        )
+    shutil.rmtree(spill, ignore_errors=True)
+    building.rename(clean)
+
+
+def restore_landing() -> None:
+    landing = doco_home() / "landing"
+    if landing.exists():
+        shutil.rmtree(landing)
+    shutil.copytree(doco_home() / "clean", landing)
+
+
+def landing_schemas(run_id: str) -> list[SchemaSnapshot]:
+    """Columns of the landing files. Reads no warehouse, so it works while that is locked."""
+    snapshots = []
+    with duckdb.connect() as con:
+        for relation in RELATIONS:
+            files = str(_landing() / relation / "*.parquet")
+            try:
+                described = con.execute(
+                    "describe from read_parquet(?, union_by_name = true)", [files]
+                ).fetchall()
+            except duckdb.Error:
+                continue  # Missing or unreadable files: load_landing reports the reason.
+            columns = {name: kind for name, kind, *_ in described}
+            snapshots.append(
+                SchemaSnapshot(run_id=run_id, relation=f"raw.{relation}", columns=columns)
+            )
+    return snapshots
+
+
+def load_landing(db_path: Path) -> list[NodeResult]:
+    """Replace the raw tables with the landing files. Returns the failure, or [] when loaded."""
+    landing = _landing()
+    names = [f"{day}.parquet" for day in BATCH_DAYS]
+    missing = [name for name in names if not (landing / "trips" / name).exists()]
+    if missing:
+        message = f"Daily file {', '.join(missing)} has not arrived in landing/trips"
+        return [NodeResult(node="raw.trips", kind="load", message=message)]
+    try:
+        with duckdb.connect(str(db_path)) as con:
+            con.begin()
+            con.execute("create schema if not exists raw")
+            con.execute(
+                """
+                create or replace table raw.trips as
+                select * exclude (filename), parse_filename(filename, true)::date as _batch_date
+                from read_parquet(?, union_by_name = true, filename = true)
+                """,
+                [str(landing / "trips" / "*.parquet")],
+            )
+            con.execute(
+                "create or replace table raw.zones as from read_parquet(?, union_by_name = true)",
+                [str(landing / "zones" / "*.parquet")],
+            )
+            con.commit()
+    except duckdb.Error as exc:
+        return [NodeResult(node="warehouse", kind="load", message=str(exc))]
+    return []
+
+
+def collect_metrics(db_path: Path, run_id: str) -> list[Metric]:
+    """Daily numbers of a run without failures."""
+    with duckdb.connect(str(db_path), read_only=True) as con:
+        fare_type = con.execute(
+            """
+            select data_type from duckdb_columns()
+            where schema_name = 'raw' and table_name = 'trips' and column_name = 'fare_amount'
+            """
+        ).fetchone()
+        rows = con.execute(
+            """
+            select 'raw.trips', 'trip_count', batch_date, count(*)
+            from (select min(_batch_date) as batch_date from raw.trips group by trip_id)
+            group by batch_date
+            union all
+            select 'fct_daily_revenue', 'trip_count', trip_date, trip_count
+            from main.fct_daily_revenue
+            union all
+            select 'fct_daily_revenue', 'fare_total', trip_date, fare_total
+            from main.fct_daily_revenue
+            union all
+            select 'stg_trips', 'median_fare', pickup_date, median(fare_amount)
+            from main.stg_trips
+            group by pickup_date
+            union all
+            select 'stg_trips', format('hour_share_{:02d}', hour), pickup_date,
+                   count(*) filter (pickup_hour = hour) / count(*)
+            from main.stg_trips cross join range(24) hours(hour)
+            group by pickup_date, hour
+            """
+        ).fetchall()
+        # The source can rename this column or send text, and the models can still be right.
+        if fare_type and fare_type[0] != "VARCHAR":
+            rows += con.execute(
+                """
+                select 'raw.trips', 'fare_total', batch_date, sum(fare)
+                from (
+                    select min(_batch_date) as batch_date,
+                           any_value(fare_amount::decimal(12, 2)) as fare
+                    from raw.trips
+                    group by trip_id
+                )
+                group by batch_date
+                """
+            ).fetchall()
+    return [
+        Metric(run_id=run_id, model=model, metric=metric, batch_date=day, value=float(value))
+        for model, metric, day, value in rows
+    ]
