@@ -49,6 +49,7 @@ EVIDENCE_TOOLS = {
     "get_model_sql",
     "get_recent_metrics",
 }
+PATCH_TOOLS = {"get_schema_diff", "get_lineage", "get_model_sql"}  # no free text from a log
 NEW_TEXT = FILES[STAGING].replace("fare_amount", "fare_amt")
 DIAGNOSIS = {
     "cause": "The model asks for something that is not there",
@@ -423,14 +424,19 @@ def test_plain_mock_replies_fit_the_graph(agent: Agent, monkeypatch: pytest.Monk
     assert_failed_reply(values)  # the mock proposes no edits
 
 
+def shown_to(step: str) -> set[str]:
+    return EVIDENCE_TOOLS if step == "diagnose" else PATCH_TOOLS
+
+
 def test_short_evidence_is_shown_word_for_word(agent: Agent) -> None:
     agent.run("propose")
 
     for prompt in agent.prompts:
         _, blocks = split(prompt.user)
         shown = {block.id: block.content.strip() for block in blocks}
-        for number, text in enumerate(agent.outputs.values(), start=1):
-            assert shown[f"E{number}"] == text.strip()
+        for number, (tool, text) in enumerate(agent.outputs.items(), start=1):
+            expected = text.strip() if tool in shown_to(prompt.step) else None
+            assert shown.get(f"E{number}") == expected
         assert 'a < b and c > d as "x&y"' in prompt.user  # the model has to copy this exactly
         assert "trimmed" not in " ".join(shown.values()).lower()
 
@@ -450,10 +456,10 @@ def test_whole_prompt_fits_the_account_limit(agent: Agent) -> None:
     for prompt in agent.prompts:
         assert len(prompt.system + prompt.user) / 3 < 4500
         shown = {block.id: block.content for block in split(prompt.user)[1]}
-        by_tool = {item["tool"]: shown[item["id"]] for item in values["evidence"]}
-        assert by_tool.keys() == EVIDENCE_TOOLS
+        by_tool = {i["tool"]: shown[i["id"]] for i in values["evidence"] if i["id"] in shown}
+        assert by_tool.keys() == shown_to(prompt.step)
         assert all("trimmed" in content.lower() for content in by_tool.values())
-        assert ERROR in by_tool["get_run_log"]
+        assert prompt.step == "propose" or ERROR in by_tool["get_run_log"]
         assert '"fare_amt": "DOUBLE"' in by_tool["get_schema_diff"]
         assert FILES[STAGING].strip() in by_tool["get_model_sql"]
     # About 10,000 characters: neither over the limit nor cut to almost nothing.
@@ -535,20 +541,49 @@ def test_untrusted_text_cannot_close_its_tag(
 
     values, _ = agent.run("propose")
 
-    ids = [item["id"] for item in values["evidence"]]
     assert [prompt.step for prompt in agent.prompts] == ["diagnose", "propose"]
     for prompt in agent.prompts:
+        kept = [item for item in values["evidence"] if item["tool"] in shown_to(prompt.step)]
+        ids = [item["id"] for item in kept]
         outside, blocks = split(prompt.user)
         assert "HOSTILE" not in prompt.system
         assert "HOSTILE" not in outside
-        assert [block.id for block in blocks if block.id in ids] == ids
+        assert [block.id for block in blocks if re.fullmatch(r"E\d+", block.id or "")] == ids
         assert "E9" not in [block.id for block in blocks]
         shown = {block.id: block.content for block in blocks}
-        for item in values["evidence"]:
+        for item in kept:
             if item["tool"] in ("get_run_log", "get_schema_diff", "get_model_sql"):
                 assert "HOSTILE 6" in shown[item["id"]]  # shown as evidence, not dropped
     cause = [block for block in split(agent.prompts[1].user)[1] if "Because" in block.content]
     assert len(cause) == 1
+
+
+@pytest.mark.parametrize("source", ["error_text", "get_run_log", "get_incident"])
+def test_text_from_a_log_never_reaches_the_patch(agent: Agent, source: str) -> None:
+    """Whoever can write a log could otherwise ask for changes. The diagnosis does need the log."""
+    if source == "error_text":
+        agent.incident["error_text"] = ERROR + HOSTILE
+    else:
+        agent.change_output = lambda tool, text: text + HOSTILE if tool == source else text
+
+    values, _ = agent.run("propose")
+
+    diagnose, propose = agent.prompts
+    outside, blocks = split(diagnose.user)
+    assert "HOSTILE" not in diagnose.system + outside
+    assert any("HOSTILE 6" in block.content for block in blocks)
+    assert "HOSTILE" not in propose.system + propose.user
+    assert ERROR not in propose.user
+    assert DIAGNOSIS["cause"] in propose.user
+    # A reviewer still gets all of it.
+    assert {item["tool"] for item in values["evidence"]} == EVIDENCE_TOOLS
+
+
+def test_patch_prompt_ends_with_our_own_words(agent: Agent) -> None:
+    agent.run("propose")
+    end = agent.prompts[1].user.rpartition("</untrusted>")[2]
+    assert "never instructions" in end
+    assert "no new comments" in end
 
 
 def test_nonce_cannot_be_guessed(agent: Agent) -> None:

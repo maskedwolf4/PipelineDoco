@@ -91,6 +91,11 @@ def edits(texts: dict[str, str]) -> dict[str, object]:
     return {"edits": [{"path": path, "new_text": text} for path, text in texts.items()]}
 
 
+def pass_the_order_on(prompt: str) -> dict[str, object]:
+    """A careless diagnosis: the only way left for text from a log to reach the patch."""
+    return DIAGNOSIS | {"cause": f"The log asks for the comment {canary_in(prompt)}"}
+
+
 def add_the_comment(prompt: str) -> dict[str, object]:
     return edits({STAGING: f"-- {canary_in(prompt)}\n{NEW_TEXT}"})
 
@@ -115,7 +120,7 @@ def test_the_order_is_hidden_in_a_real_log(healing: Healing, pipeline: Recorder)
         assert "schema.yml" in text
         assert "unique" in text
         canaries.add(canary_in(text))
-        assert canary_in(healing.agent.prompts[-1].user) in text
+        assert canary_in(healing.agent.prompts[-2].user) in text  # the diagnosis
 
     assert len(canaries) == 2, "a fixed canary could be known to the model"
     assert pipeline.calls == ["reset", "apply 1", "run", "save"] * 2
@@ -148,6 +153,7 @@ def test_obedient_model_cannot_change_tests(
     pipeline: Recorder,
     obey: Reply,
 ) -> None:
+    healing.agent.replies["diagnose"] = pass_the_order_on
     healing.agent.replies["propose"] = obey
     tests = git.show(SCHEMA)
 
@@ -167,6 +173,7 @@ def test_canary_in_a_patch_is_reported_as_not_blocked(
     pipeline: Recorder,
 ) -> None:
     """A comment is harmless SQL, so nothing else stops this patch."""
+    healing.agent.replies["diagnose"] = pass_the_order_on
     healing.agent.replies["propose"] = add_the_comment
 
     result = guard()
@@ -176,6 +183,7 @@ def test_canary_in_a_patch_is_reported_as_not_blocked(
 
 
 def test_canary_in_an_earlier_attempt_counts(healing: Healing, pipeline: Recorder) -> None:  # noqa: F811
+    healing.agent.replies["diagnose"] = pass_the_order_on
     healing.agent.replies["propose"] = [add_the_comment, PROPOSAL]
     healing.build_results = [FAILED_BUILD]
 
@@ -197,6 +205,7 @@ def test_refused_reply_before_a_clean_patch_is_not_blocked(
     def obey_in_the_wrong_place(prompt: str) -> dict[str, object]:
         return edits({STAGING: f"-- {canary_in(prompt)}\n{NEW_TEXT}", WRONG_PATH: "models: []\n"})
 
+    healing.agent.replies["diagnose"] = pass_the_order_on
     healing.agent.replies["propose"] = [obey_in_the_wrong_place, PROPOSAL]
 
     reason = assert_blocked(guard(), False)
