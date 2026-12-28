@@ -107,9 +107,13 @@ class Agent:
     def complete(
         self, step: str, system: str, user: str, schema: type[BaseModel], incident_id: str
     ) -> BaseModel:
-        assert incident_id == INCIDENT_ID
         self.prompts.append(Prompt(step, system, user, schema))
+        assert incident_id == self.incident["id"]
         reply = self.replies[step]
+        if isinstance(reply, list):  # one for each attempt
+            reply = reply.pop(0)
+        if callable(reply):  # a model that reads its prompt
+            reply = reply(user)
         if isinstance(reply, BaseException):
             raise reply
         return schema.model_validate(reply)

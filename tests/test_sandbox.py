@@ -120,7 +120,7 @@ def everything(project: Path) -> tuple[object, ...]:
     )
 
 
-# Real dbt builds: these two only, about 10 seconds each.
+# Real dbt builds: the first two only, about 10 seconds each. The third must not get that far.
 
 
 @pytest.fixture
@@ -157,6 +157,17 @@ def test_wrong_column_fails_on_metrics(project: Path, renamed: list[Metric]) -> 
     assert (result.status, result.stage) == ("failed", "metrics"), result.errors
     assert any("fct_zone_demand" in error for error in result.errors)
     assert everything(project) == before
+
+
+def test_reading_the_old_table_is_stopped_before_dbt(project: Path, renamed: list[Metric]) -> None:
+    """Its numbers are right, because they are the old ones. A real build of it would pass."""
+    text = (project / STAGING).read_text()
+    patch = replace_in(project, STAGING, text, "select * from main.stg_trips\n")
+
+    result = sandbox.validate(patch, renamed)
+
+    assert (result.status, result.stage) == ("failed", "policy"), result.errors
+    assert "main.stg_trips" in "\n".join(result.errors)
 
 
 # From here on, dbt is replaced.

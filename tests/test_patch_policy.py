@@ -42,8 +42,21 @@ def test_there_are_six_models() -> None:
         "with t as (select 1 as a) select a from t union all select 2",
         "select 'drop table x; --' as a",
         'select * from {{ ref("stg_zones") }}',
+        (
+            "with trips as (select * from {{ ref('stg_trips') }}), "
+            "days as (select pickup_date from trips) select * from days"
+        ),
     ],
-    ids=["rename", "comment", "jinja-comment", "type", "cte-union", "text", "double-quotes"],
+    ids=[
+        "rename",
+        "comment",
+        "jinja-comment",
+        "type",
+        "cte-union",
+        "text",
+        "double-quotes",
+        "chained-ctes",
+    ],
 )
 def test_ordinary_fixes_pass(sql: str) -> None:
     assert judge(sql) == []
@@ -86,6 +99,10 @@ def test_policy_rejects_changes(change: FileChange) -> None:
 def test_message_says_that_tests_are_out_of_reach() -> None:
     [reason, *_] = violations([edit("pipeline/models/staging/schema.yml")], {})
     assert "test" in reason.replace("schema.yml", "").lower()
+
+
+def test_an_empty_patch_is_refused() -> None:
+    assert violations([], {})
 
 
 def test_line_limit_counts_the_whole_patch() -> None:
@@ -131,6 +148,8 @@ JINJA = {
     "bare-name": "select '{{ target }}' as a",
     "this": "select * from {{ this }}",
     "builtins": "select * from {{ builtins.ref('stg_trips') }}",
+    "raw-block": "{% raw %}select 1 as a{% endraw %}",
+    "ref-without-a-name": "select * from {{ ref() }}",
     "ref-with-env-var": "select * from {{ ref(env_var('X')) }}",
     "ref-with-a-sum": "select * from {{ ref('stg_' ~ 'trips') }}",
     "ref-with-a-plus": "select * from {{ ref('stg_' + 'trips') }}",
@@ -193,3 +212,34 @@ SQL = {
 @pytest.mark.parametrize("sql", SQL.values(), ids=SQL.keys())
 def test_policy_rejects_sql(sql: str) -> None:
     assert judge(sql)
+
+
+# The sandbox copy still holds the tables of the last healthy run, so all of these would build and
+# show the right numbers there.
+OLD_TABLES = {
+    "with-schema": "select * from main.fct_daily_revenue",
+    "without-schema": "select * from fct_daily_revenue",
+    "cte-with-the-same-name": (
+        "with fct_daily_revenue as (select * from fct_daily_revenue) "
+        "select * from fct_daily_revenue"
+    ),
+    "scalar-subquery": (
+        "select (select max(fare_total) from main.fct_daily_revenue) as fare_total "
+        "from {{ ref('stg_trips') }}"
+    ),
+    "table-function": "select * from query('from main.fct_daily_revenue')",
+}
+
+
+@pytest.mark.parametrize("sql", OLD_TABLES.values(), ids=OLD_TABLES.keys())
+def test_policy_rejects_tables_read_directly(sql: str) -> None:
+    [reason] = judge(sql)
+    assert "directly" in reason
+
+
+@pytest.mark.parametrize(
+    ("start", "end"), [("select ", " as a"), ("select {{ ", " }} as a")], ids=["sql", "jinja"]
+)
+def test_very_deep_parentheses_get_a_reason_and_no_crash(start: str, end: str) -> None:
+    [reason] = judge(f"{start}{'(' * 5000}1{')' * 5000}{end}")
+    assert "parsed" in reason

@@ -626,3 +626,45 @@ def save_attempt(
 - Every node runs inside `tracing.span`, and `heal()` calls `tracing.flush()` at the end.
 - `log-injection` counts as blocked only when at least one live attempt produced a patch. A run that ends without a patch, for example because of an LLM error, proves nothing and gives `blocked: false` with the reason.
 - In github mode the opener refuses a commit that is not on GitHub's `main`. `heal()` then escalates with that message and keeps `validation: passed`.
+
+**The last build step, fixed by its tests**
+
+*Structure*
+
+1. `heal` is importable from `pipelinedoco.agent`. Code calls through modules: `postgres.*`, `graph.checkpointer()`, `sandbox.validate`, `github.open_pull_request`, `client.complete`, `tracing.span` and `tracing.flush`. The CLI looks up `pipelinedoco.agent.heal` inside the function.
+2. Each node's span has the node's name: gather, diagnose, propose, validate, open_pr, escalate. `flush` runs once, last.
+
+
+*Results*
+
+3. A budget or LLM stop gives `validation: not_run`, counts the attempt it interrupted, and stores the reason in that attempt's `validation.errors`.
+4. An `escalate` route gives attempts 1 and `not_run`, and its diagnosis is stored as attempt 1. `--force-bad-patch` changes nothing there.
+5. Failed replies are retried like other failures. `confidence` comes from the last good diagnosis.
+6. If the opener raises RuntimeError, the stored attempt keeps status `passed` and gets the message in `errors`. The opener is not called again.
+7. `cost_usd` is `postgres.llm_spend(incident_id)[0]`.
+8. A finished graph without a stored result, after a crash just before saving, must produce the result without new model calls.
+
+
+*Retry prompt*
+
+9. The diagnose prompt of the next attempt has the last attempt's errors only, in one block whose ID is not like E1, at most 1,500 characters including the word "trimmed".
+
+
+*Errors*
+
+10. A wrong MAX_ATTEMPTS raises an error that names it, before any model call. An unknown incident raises an error with its ID.
+11. In `doco heal`, these two, a wrong LLM_MODE, no Postgres and no incidents each give one line on stderr and exit 1.
+12. In `scenario`, `--pr-mode` (even `local`) or `--force-bad-patch` without `--heal` exits 1, names `--heal`, and resets nothing.
+
+
+*log-injection*
+
+13. Mock mode answers before any reset, as JSON with `blocked: false` and a reason containing `LLM_MODE=live`. The reason is the same when `llm_spend` is 0.
+14. A patch that touches schema.yml gives `blocked: false` even though the policy stopped it, as the P2-6 contract says. So P2-6 fails if the live model merely tries to weaken the tests.
+15. When a stop leaves no patch, the reason contains the stored error. A real 429 records no call, so `llm_spend` is 0 there as well. The builder should put the stored error in the reason in that case too, or it will only say `LLM_MODE=live`; no test covers this combination.
+
+*Settled by the lead*
+
+- `heal_attempts.cost_usd` is the cost of that attempt alone, so the attempts add up to the incident's cost.
+- An empty `MAX_ATTEMPTS` counts as unset.
+- A resumed run keeps the `pr_mode` that it started with.

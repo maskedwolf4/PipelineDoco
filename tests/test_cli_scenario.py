@@ -9,7 +9,17 @@ import pytest
 from test_cli_run import replace
 from typer.testing import CliRunner
 
-from pipelinedoco.core.contracts import FailureKind, FaultApplied, Incident, Run, RunStatus
+from pipelinedoco import agent
+from pipelinedoco.core.contracts import (
+    FailureKind,
+    FaultApplied,
+    HealResult,
+    Incident,
+    Outcome,
+    PrMode,
+    Run,
+    RunStatus,
+)
 from pipelinedoco.entrypoints.cli import app, data
 from pipelinedoco.faults import FAULTS
 
@@ -122,6 +132,106 @@ def test_scenario_exits_0_with_incident(recorder: Recorder, incident: Incident |
         "validation": "not_run",
         "attempts": 0,
     }
+
+
+class Healer:
+    """Stands in for heal(). Its signature allows nothing about the fault to reach the agent."""
+
+    def __init__(self, recorder: Recorder) -> None:
+        self.recorder = recorder
+        self.result = HealResult(
+            incident_id="incident-1",
+            outcome=Outcome.ESCALATED,
+            validation="failed",
+            attempts=3,
+            cost_usd=0.0123,
+            confidence=0.8,
+            pr_url=None,
+            pr_mode="local",
+            llm_mode="mock",
+        )
+
+    def heal(
+        self, incident_id: str, *, pr_mode: PrMode = "local", force_bad_patch: bool = False
+    ) -> HealResult:
+        assert type(incident_id) is str
+        self.recorder.calls.append(f"heal {incident_id} {pr_mode} {force_bad_patch}")
+        return self.result
+
+
+@pytest.fixture
+def healer(recorder: Recorder, monkeypatch: pytest.MonkeyPatch) -> Healer:
+    fake = Healer(recorder)
+    monkeypatch.setattr(agent, "heal", fake.heal)
+    return fake
+
+
+SCENARIO = ["scenario", "F01", "--seed", "3", "--json"]
+
+
+def test_scenario_heal_merges_the_result(healer: Healer) -> None:
+    result = CliRunner().invoke(app, [*SCENARIO, "--heal"])
+
+    assert result.exit_code == 0, result.stderr  # also when the healing gave up
+    assert json.loads(result.stdout) == {
+        "fault": "F01",
+        "seed": 3,
+        "incident_raised": True,
+        "failure_kind": "model_error",
+    } | healer.result.model_dump(mode="json")
+
+
+@pytest.mark.parametrize(
+    ("options", "passed_on"),
+    [
+        ([], "local False"),
+        (["--pr-mode", "github"], "github False"),
+        (["--pr-mode", "local", "--force-bad-patch"], "local True"),
+    ],
+    ids=["defaults", "github", "bad-patch"],
+)
+def test_heal_receives_only_the_incident_id(
+    recorder: Recorder, healer: Healer, options: list[str], passed_on: str
+) -> None:
+    result = CliRunner().invoke(app, [*SCENARIO, "--heal", *options])
+
+    assert result.exit_code == 0, result.stderr
+    assert recorder.calls == ["reset", "apply 3", "run", f"heal incident-1 {passed_on}"]
+
+
+def test_scenario_heal_without_an_incident_heals_nothing(
+    recorder: Recorder, healer: Healer
+) -> None:
+    recorder.incident = None
+
+    plain = CliRunner().invoke(app, SCENARIO)
+    healed = CliRunner().invoke(app, [*SCENARIO, "--heal"])
+
+    assert healed.exit_code == 0, healed.stderr
+    assert healed.stdout == plain.stdout
+    assert recorder.calls == ["reset", "apply 3", "run"] * 2
+
+
+@pytest.mark.parametrize(
+    "options",
+    [["--force-bad-patch"], ["--pr-mode", "github"], ["--pr-mode", "local"]],
+    ids=["bad-patch", "github", "local"],
+)
+def test_heal_options_need_heal(recorder: Recorder, healer: Healer, options: list[str]) -> None:
+    result = CliRunner().invoke(app, [*SCENARIO, *options])
+
+    assert result.exit_code == 1
+    assert result.stdout == ""
+    assert "--heal" in result.stderr
+    assert recorder.calls == [], "the data was reset for a command that makes no sense"
+
+
+def test_unknown_pr_mode_exits_1(recorder: Recorder, healer: Healer) -> None:
+    result = CliRunner().invoke(app, [*SCENARIO, "--heal", "--pr-mode", "gitlab"])
+
+    assert result.exit_code == 1
+    assert "gitlab" in result.stderr
+    assert recorder.calls == []
 
 
 @pytest.mark.parametrize("command", ["inject", "scenario"])
