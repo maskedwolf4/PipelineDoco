@@ -668,3 +668,8 @@ def save_attempt(
 - `heal_attempts.cost_usd` is the cost of that attempt alone, so the attempts add up to the incident's cost.
 - An empty `MAX_ATTEMPTS` counts as unset.
 - A resumed run keeps the `pr_mode` that it started with.
+
+## 8. Before Phase 3 uses `run_readonly_sql`
+
+- `select repeat('x', 3000000000)` ran for 58 s against a limit of 10 s, and used 3.2 GB against a limit of 512 MB. The agent does not call this tool in Phase 2 (D22).
+- A killed run leaves a worktree in `DOCO_HOME` and a copy of the warehouse, about 15 MB, in the system's temporary folder. Nothing removes them yet.
