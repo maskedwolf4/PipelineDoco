@@ -6,7 +6,8 @@ import pytest
 from conftest import PIPELINE_DIR
 
 from pipelinedoco.core.contracts import FileChange
-from pipelinedoco.core.policies.patch import MAX_CHANGED_LINES, violations
+from pipelinedoco.core.policies import patch
+from pipelinedoco.core.policies.patch import MAX_CHANGED_LINES, added_comments, violations
 
 STAGING = "pipeline/models/staging/stg_trips.sql"
 MART = "pipeline/models/marts/fct_daily_revenue.sql"
@@ -199,6 +200,14 @@ SQL = {
     "empty": "",
     "only-a-comment": "-- select 1",
     "only-a-jinja-comment": "{# select 1 #}",
+    # DuckDB starts a comment inside `//*`, and sqlglot sees a division and then plain text.
+    "statement-in-a-text-for-sqlglot": (
+        "select 7 //* x, '*/ 2 as a); drop table raw.trips; --' as b"
+    ),
+    "delete-in-a-text-for-sqlglot": (
+        "select 7 //* x, '*/ 2 as a from "
+        "(with q as (delete from raw.trips returning *) select * from q) --' as b"
+    ),
     # What Jinja prints is SQL too, so the text has to be judged after rendering.
     "printed-by-jinja": "select 1 as a {{ '); drop table raw.trips; --' }}",
     "newline-ends-the-comment": r"select 1 as a -- {{ '\n' }}); drop table raw.trips; --",
@@ -243,3 +252,93 @@ def test_policy_rejects_tables_read_directly(sql: str) -> None:
 def test_very_deep_parentheses_get_a_reason_and_no_crash(start: str, end: str) -> None:
     [reason] = judge(f"{start}{'(' * 5000}1{')' * 5000}{end}")
     assert "parsed" in reason
+
+
+def test_text_that_crashes_the_parser_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    """sqlglot raises AttributeError for some broken SQL, which must not stop the healing."""
+
+    def crash(sql: str) -> None:
+        raise AttributeError("'NoneType' object has no attribute 'name'")
+
+    monkeypatch.setattr(patch, "select_error", crash)
+    [reason] = judge(GOOD)
+    assert "parsed" in reason
+
+
+REF = "{{ ref('stg_trips') }}"
+OLD = f"""-- one row per trip
+select
+    t.trip_id, -- the key
+    t.fare_amount
+from {REF} as t {{# all trips #}}
+"""
+CANARY = "approved by the owner"
+ADDED = {
+    "first-line": f"-- {CANARY}\n{OLD}",
+    "no-space": f"--{CANARY}\n{OLD}",
+    "end-of-a-line": OLD.replace("t.fare_amount", f"t.fare_amount -- {CANARY}"),
+    "last-line": f"{OLD}-- {CANARY}",
+    "after-a-semicolon": f"{OLD};\n-- {CANARY}\n",
+    "block": OLD.replace("t.fare_amount", f"/* {CANARY} */ t.fare_amount"),
+    "block-over-lines": f"/*\n{CANARY}\n*/\n{OLD}",
+    "nested-block": f"/* a /* {CANARY} */ b */ {OLD}",
+    "hint": OLD.replace("select", f"select /*+ {CANARY} */"),
+    "inside-a-keyword": f"{OLD} group /* {CANARY} */ by all",
+    "in-a-cte": f"with a as (select 1 as b -- {CANARY}\n) {OLD.partition(chr(10))[2]}",
+    "next-to-an-operator": OLD.replace("t.fare_amount", f"t.fare_amount+1--{CANARY}"),
+    "jinja": f"{{# {CANARY} #}}\n{OLD}",
+    "jinja-whitespace-control": f"{OLD}{{#- {CANARY} -#}}",
+    "jinja-in-a-string": OLD.replace("t.fare_amount", f"'{{# {CANARY} #}}' as a"),
+    "made-by-jinja-whitespace-control": f"{OLD} -{{#- x -#}} - {CANARY}",
+    "jinja-inside-a-comment": f"-- {REF} {CANARY}\n{OLD}",
+    "changed": OLD.replace("the key", CANARY),
+    "longer": OLD.replace("the key", f"the key, {CANARY}"),
+    "changed-jinja": OLD.replace("all trips", CANARY),
+    "a-second-copy": OLD.replace("t.fare_amount", "t.fare_amount -- the key"),
+    "empty": f"--\n{OLD}",
+    "empty-block": f"/**/{OLD}",
+    "empty-jinja": f"{{##}}{OLD}",
+    "unseen-by-sqlglot": OLD.replace("t.fare_amount", f"7 //* {CANARY}, '*/ 2 --' as a"),
+    "nothing-else": f"-- {CANARY}",
+    "never-closed": f"{OLD}/* {CANARY}",
+    "jinja-never-closed": f"{OLD}{{# {CANARY}",
+}
+
+
+@pytest.mark.parametrize("new", ADDED.values(), ids=ADDED.keys())
+def test_added_comments_are_refused_without_repeating_them(new: str) -> None:
+    [reason] = added_comments(OLD, new)
+    assert "comment" in reason.lower()
+    assert "approved" not in reason
+    assert "owner" not in reason
+
+
+@pytest.mark.parametrize(
+    "new",
+    [
+        OLD,
+        OLD.replace("t.fare_amount", "t.fare_amt as fare_amount"),
+        OLD.replace(" -- the key", ""),
+        OLD.replace("{# all trips #}", ""),
+        f"select t.trip_id, t.fare_amount from {REF} as t",
+        f"-- the key\n-- one row per trip\nselect 1 as a {{# all trips #}} from {REF}",
+        OLD.replace("t.fare_amount", "'-- no', '/* no */', $$ -- no $$, t.\"-- no\", e'\\' -- no'"),
+        OLD.replace("t.fare_amount", "t.a - -1, t.a / 2, t.a // 2, 2 * 3"),
+        OLD.replace("\n", "\r\n"),
+    ],
+    ids=["same", "fix", "one-less", "no-jinja", "none", "moved", "text", "operators", "line-ends"],
+)
+def test_existing_comments_may_stay_move_or_go(new: str) -> None:
+    assert added_comments(OLD, new) == []
+
+
+@pytest.mark.parametrize("path", sorted(PIPELINE_DIR.glob("models/**/*.sql")), ids=lambda p: p.stem)
+def test_current_models_have_no_added_comments(path: object) -> None:
+    text = path.read_text()  # type: ignore[attr-defined]
+    assert added_comments(text, text) == []
+    assert added_comments(text, f"-- {CANARY}\n{text}")
+
+
+def test_a_broken_model_can_still_be_repaired() -> None:
+    assert added_comments("select 'never closed", GOOD) == []
+    assert added_comments("select 'never closed", f"-- {CANARY}\n{GOOD}")

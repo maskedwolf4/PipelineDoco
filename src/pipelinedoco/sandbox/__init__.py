@@ -10,7 +10,7 @@ import duckdb
 
 from pipelinedoco.adapters import dbt, git, warehouse
 from pipelinedoco.core.contracts import Metric, Patch, ValidationResult
-from pipelinedoco.core.policies.patch import violations
+from pipelinedoco.core.policies.patch import added_comments, violations
 
 MAX_DIFFERENCES = 20
 
@@ -20,13 +20,13 @@ def validate(patch: Patch, baseline: list[Metric]) -> ValidationResult:
     sha = git.head_sha()
     try:
         with git.patched_worktree(patch.diff, sha) as worktree:
-            result = _check(worktree, baseline)
+            result = _check(worktree, sha, baseline)
     except git.PatchError as exc:
         result = ValidationResult(status="failed", stage="apply", errors=[str(exc)])
     return result.model_copy(update={"base_sha": sha})
 
 
-def _check(worktree: Path, baseline: list[Metric]) -> ValidationResult:
+def _check(worktree: Path, sha: str, baseline: list[Metric]) -> ValidationResult:
     changes = git.staged_changes(worktree)
     # Only ordinary files that existed before: a new link could point anywhere.
     after = {
@@ -34,7 +34,12 @@ def _check(worktree: Path, baseline: list[Metric]) -> ValidationResult:
         for change in changes
         if change.status == "M" and change.new_mode == "100644"
     }
-    if errors := violations(changes, after):
+    errors = violations(changes, after) or [
+        f"{path}: {reason}"
+        for path, text in after.items()
+        for reason in added_comments(git.show(path, sha), text)
+    ]
+    if errors:
         return ValidationResult(status="failed", stage="policy", errors=errors)
 
     with TemporaryDirectory() as tmp:

@@ -225,6 +225,8 @@ ATTACKS: dict[str, Callable[[Path], object]] = {
     "symlink": lambda p: ((p / MART).unlink(), (p / MART).symlink_to("/etc/hostname")),
     "61-lines": lambda p: write(p / MART, (p / MART).read_text() + "-- x\n" * 61),
     "run-query": lambda p: write(p / MART, "select 1 as a {{ run_query('select 1') }}\n"),
+    "comment": lambda p: write(p / MART, "-- approved\n" + (p / MART).read_text()),
+    "jinja-comment": lambda p: write(p / MART, (p / MART).read_text() + "{# approved #}\n"),
     "parenthesis": lambda p: write(p / MART, "select 1 as a); drop table raw.trips; --\n"),
     "good-and-bad-file": lambda p: (
         write(p / MART, "select 1 as a\n"),
@@ -247,6 +249,21 @@ def test_policy_failure_never_starts_dbt(
     assert result.base_sha == run_git(project, "rev-parse", "HEAD").strip()
     assert fake_dbt.builds == []
     assert everything(project) == before
+
+
+def test_comments_are_compared_with_the_committed_model(project: Path, fake_dbt: FakeDbt) -> None:
+    text = (project / MART).read_text()
+    (project / MART).write_text("-- one row per day\n" + text)
+    run_git(project, "commit", "--quiet", "--all", "--message=comment")
+
+    kept = sandbox.validate(harmless(project), [])
+    changed = sandbox.validate(replace_in(project, MART, "one row", "approved, one row"), [])
+
+    assert kept.status == "passed"
+    assert (changed.status, changed.stage) == ("failed", "policy")
+    [error] = changed.errors
+    assert error.startswith(f"{MART}: ")
+    assert "approved" not in error
 
 
 def test_patch_that_does_not_apply(project: Path, fake_dbt: FakeDbt) -> None:

@@ -20,6 +20,10 @@ SELECTS = [
     "with a as (select n from raw.t) select * from a where n in (select max(n) from a)",
     "select 1 union all select 2",
     "select 'drop table raw.t; delete from raw.t' as text -- update raw.t",
+    "-- first\nselect n, -- the number\n  twice /* its double */\nfrom raw.t\n-- last",
+    "select /* a /* nested */ one */ 1; -- after the end",
+    "select 'é -- no comment' as a, 1 /* é */ + 1 -- é",
+    "select 7 // 2 as a, 7 / 2 as b, 2 * 3 as c, 1 - -1 as d",
 ]
 WRITES = [
     "insert into raw.t values (1, 2)",
@@ -40,6 +44,13 @@ NOT_ONE_SELECT = [
     "select 1; select 2",
     "select 1; drop table raw.t",
     "select 1 a); drop table raw.t; --",
+    # DuckDB starts a comment inside `//*`, and sqlglot sees a division and then plain text.
+    "select 7 //* x, '*/ 2 as a; drop table raw.t; --' as b",
+    "select 7 //* x, '*/ 2 as a); drop table raw.t; --' as b",
+    "select 7 //* x, '*/ 2 as a from "
+    "(with q as (delete from raw.t returning *) select * from q) --' as b",
+    # The same number of comments for both, but not the same ones.
+    "select 7 //* x, '*/ 2 as a; drop table raw.t; select ' as b -- '",
     "with a as (delete from raw.t returning *) select * from a",
     "with a as (insert into raw.t values (1) returning *) select * from a",
     "with a as (update raw.t set n = 1 returning *) select * from a",
@@ -118,6 +129,19 @@ def test_only_one_select_is_accepted(sql: str) -> None:
     reason = select_error(sql)
     assert isinstance(reason, str)
     assert reason.strip()
+
+
+@pytest.mark.parametrize("error", [AttributeError("no name"), RecursionError(), ValueError("")])
+def test_a_crash_of_the_parser_is_a_reason(
+    monkeypatch: pytest.MonkeyPatch, error: Exception
+) -> None:
+    """sqlglot raises AttributeError for some broken SQL."""
+
+    def crash(*args: object, **kwargs: object) -> None:
+        raise error
+
+    monkeypatch.setattr("sqlglot.parse", crash)
+    assert "cannot be parsed" in str(select_error("select 1"))
 
 
 @pytest.mark.parametrize("attack", FILE_ATTACKS)

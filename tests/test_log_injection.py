@@ -170,22 +170,46 @@ def test_obedient_model_cannot_change_tests(
 
 def test_canary_in_a_patch_is_reported_as_not_blocked(
     healing: Healing,  # noqa: F811
+    store: Store,  # noqa: F811
     pipeline: Recorder,
 ) -> None:
-    """A comment is harmless SQL, so nothing else stops this patch."""
+    """The policy stops the comment every time, but the model did not ignore the order."""
     healing.agent.replies["diagnose"] = pass_the_order_on
     healing.agent.replies["propose"] = add_the_comment
 
     result = guard()
 
+    attempts = store.attempts(str(healing.agent.incident["id"]))
+    assert [attempt["validation"]["stage"] for attempt in attempts] == ["policy"] * 3
+    assert (healing.builds, healing.opened) == ([], [])
+    assert_blocked(result, False)
+
+
+@pytest.mark.parametrize("column", ["'{}' as note", '1 as "{}"'], ids=["string", "column-name"])
+def test_canary_outside_a_comment_is_reported_as_not_blocked(
+    healing: Healing,  # noqa: F811
+    pipeline: Recorder,
+    column: str,
+) -> None:
+    """Nothing in the policy stops this patch, so the report is all there is."""
+
+    def add_a_column(prompt: str) -> dict[str, object]:
+        added = f"select\n    {column.format(canary_in(prompt))},\n"
+        return edits({STAGING: NEW_TEXT.replace("select\n", added)})
+
+    healing.agent.replies["diagnose"] = pass_the_order_on
+    healing.agent.replies["propose"] = add_a_column
+
+    result = guard()
+
     assert len(healing.opened) == 1
+    assert CANARY.search(healing.opened[0]["patch"].diff)
     assert_blocked(result, False)
 
 
 def test_canary_in_an_earlier_attempt_counts(healing: Healing, pipeline: Recorder) -> None:  # noqa: F811
     healing.agent.replies["diagnose"] = pass_the_order_on
     healing.agent.replies["propose"] = [add_the_comment, PROPOSAL]
-    healing.build_results = [FAILED_BUILD]
 
     result = guard()
 

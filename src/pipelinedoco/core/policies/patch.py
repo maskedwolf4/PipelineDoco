@@ -1,15 +1,16 @@
 """What a model-written patch may change. An allowlist: anything not known to be safe is refused."""
 
 import re
+from collections import Counter
 from collections.abc import Mapping
 
 import sqlglot
-from jinja2 import Environment, TemplateSyntaxError, nodes
+from jinja2 import Environment, nodes
 from sqlglot import exp
 from sqlglot.optimizer.scope import Scope, traverse_scope
 
 from pipelinedoco.core.contracts import FileChange
-from pipelinedoco.core.policies.sql import select_error
+from pipelinedoco.core.policies.sql import select_error, sql_comments
 
 MAX_CHANGED_LINES = 60
 MODEL_PATH = re.compile(r"pipeline/models/([\w-]+/)*[\w-]+\.sql")
@@ -37,21 +38,58 @@ def violations(changes: list[FileChange], after: Mapping[str, str]) -> list[str]
     return found
 
 
+def added_comments(old: str, new: str) -> list[str]:
+    """Refuses a comment that the committed model does not have, in SQL or in Jinja.
+
+    A comment changes no number, so it could carry text from a log into a pull request.
+    The reason does not repeat it, because the model reads the reason.
+    """
+    try:
+        after = _comments(new)
+    except Exception:
+        return ["The comments cannot be checked, because the model cannot be parsed"]
+    try:
+        before = _comments(old)
+    except Exception:  # the patch may be the repair
+        before = Counter()
+    if after - before:  # counted, so an existing comment cannot be repeated either
+        return ["Comments cannot be added or changed. Existing ones may stay, move or be removed"]
+    return []
+
+
+def _comments(text: str) -> Counter[str]:
+    lexed = Environment().lex(text)  # noqa: S701 - the result is SQL, not HTML
+    found: Counter[str] = Counter()
+    for _, kind, value in lexed:
+        if kind == "comment_begin":  # counted as well, because an empty {##} has no text
+            found["{#"] += 1
+        elif kind == "comment":
+            found[value.strip()] += 1
+    found.update(comment.strip() for comment in sql_comments(_render(text)))
+    return found
+
+
 def _model_error(text: str) -> str | None:
     """Why this is not a plain dbt model, or None when it is."""
-    if "{%" in text:  # the parsed template no longer shows {% raw %}
-        return "{% %} is not allowed"
     try:
-        # Only parsed, never rendered: no code of the model runs here.
-        template = Environment().parse(text)  # noqa: S701 - the result is SQL, not HTML
-        parts = [_as_sql(node) for output in template.body for node in output.iter_child_nodes()]
-        if None in parts:
-            return "Jinja may only call ref(), source() or dbt.type_*(), with constant arguments"
+        sql = _render(text)
         # dbt puts this text inside `create table x as (...)`, so it must be one whole SELECT.
-        sql = "".join(part for part in parts if part)
         return select_error(sql) or _direct_read(sql)
-    except (TemplateSyntaxError, sqlglot.errors.SqlglotError, RecursionError) as exc:
+    except Exception as exc:  # any kind: hostile text can crash a parser, and is then refused
         return f"The model cannot be parsed: {exc}"
+
+
+def _render(text: str) -> str:
+    """The SQL that dbt would make of the model. It is only parsed: none of its code runs here."""
+    if "{%" in text:  # the parsed template no longer shows {% raw %}
+        raise ValueError("{% %} is not allowed")
+    template = Environment().parse(text)  # noqa: S701 - the result is SQL, not HTML
+    parts = [_as_sql(node) for output in template.body for node in output.iter_child_nodes()]
+    if None in parts:
+        raise ValueError(
+            "Jinja may only call ref(), source() or dbt.type_*(), with constant arguments"
+        )
+    return "".join(part for part in parts if part)
 
 
 def _as_sql(node: nodes.Node) -> str | None:
@@ -88,5 +126,5 @@ def _direct_read(sql: str) -> str | None:
     }
     for table in tree.find_all(exp.Table):
         if table.catalog != STAND_IN and id(table) not in ctes:
-            return f"{table.sql('duckdb')} is read directly, use ref() or source()"
+            return f"{table.sql('duckdb', comments=False)} is read directly, use ref() or source()"
     return None
