@@ -142,6 +142,34 @@ def test_dbt_gets_no_secrets(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
     assert [text for item in secrets.items() for text in item if text in environment] == []
 
 
+def test_dbt_does_not_read_dotenv(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """dbt itself loads .env from the current directory or a parent, so this needs the real dbt."""
+    project = tmp_path / "project"
+    (project / "models").mkdir(parents=True)
+    (project / "dbt_project.yml").write_text(
+        "name: tiny\nprofile: tiny\nflags: {send_anonymous_usage_stats: false}\n"
+    )
+    (project / "profiles.yml").write_text(
+        "tiny: {target: dev, outputs: {dev: "
+        "{type: duckdb, path: \"{{ env_var('DOCO_DUCKDB_PATH') }}\"}}}\n"
+    )
+    (project / "models/seen.sql").write_text(
+        "{{ config(materialized='table') }}\n"
+        "select '{{ env_var('GROQ_API_KEY', 'not visible') }}' as groq,\n"
+        "'{{ env_var('POSTGRES_URL', 'not visible') }}' as postgres"
+    )
+    (tmp_path / ".env").write_text("GROQ_API_KEY=fake-groq-key\nPOSTGRES_URL=fake-postgres-url\n")
+    below = tmp_path / "below"
+    below.mkdir()
+    monkeypatch.chdir(below)
+    db_path = tmp_path / "warehouse.duckdb"
+
+    assert dbt.build(project, db_path, tmp_path / "dbt") == []
+
+    with duckdb.connect(str(db_path), read_only=True) as con:
+        assert con.execute("from seen").fetchall() == [("not visible", "not visible")]
+
+
 def test_dbt_project_keeps_its_tests(clean_build: CleanBuild) -> None:
     [manifest] = clean_build.db_path.parent.rglob("manifest.json")
     tests = [n for n in json.loads(manifest.read_text())["nodes"].values() if "test_metadata" in n]

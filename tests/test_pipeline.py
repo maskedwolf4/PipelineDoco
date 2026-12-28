@@ -63,6 +63,27 @@ def test_missing_daily_file_is_a_load_failure(doco_home: Path) -> None:
     assert rows(db_path, "select count(*) from raw.trips") == [(744,)]
 
 
+@pytest.mark.parametrize("relation", warehouse.RELATIONS)
+@pytest.mark.parametrize("corrupt", [False, True], ids=["missing", "corrupt"])
+def test_unreadable_file_is_reported_on_its_relation(
+    doco_home: Path, relation: str, corrupt: bool
+) -> None:
+    db_path = doco_home / "warehouse.duckdb"
+    assert warehouse.load_landing(db_path) == []
+    file = min((doco_home / "landing" / relation).iterdir())
+    if corrupt:
+        file.write_bytes(b"not parquet")
+    else:
+        file.unlink()
+
+    [failure] = warehouse.load_landing(db_path)
+
+    assert (failure.node, failure.kind) == (f"raw.{relation}", "load")
+    assert rows(
+        db_path, "select (select count(*) from raw.trips), (select count(*) from raw.zones)"
+    ) == [(744, 5)]
+
+
 def test_locked_warehouse_is_reported_not_raised(doco_home: Path) -> None:
     db_path = doco_home / "warehouse.duckdb"
     holder = subprocess.Popen(
@@ -106,6 +127,16 @@ def test_restore_landing_undoes_changes(doco_home: Path) -> None:
 
     assert files(doco_home / "landing") == before
     assert files(doco_home / "clean") == before
+
+
+def test_restore_landing_without_clean_keeps_landing(doco_home: Path) -> None:
+    shutil.rmtree(doco_home / "clean")
+    before = files(doco_home / "landing")
+
+    with pytest.raises(FileNotFoundError, match="run `doco reset` first"):
+        warehouse.restore_landing()
+
+    assert files(doco_home / "landing") == before
 
 
 def test_prepare_clean_skips_network_when_cached(

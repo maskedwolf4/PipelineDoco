@@ -12,15 +12,19 @@ import pytest
 from conftest import CleanBuild
 from typer.testing import CliRunner
 
+from pipelinedoco.adapters import warehouse
 from pipelinedoco.core.contracts import (
     FailureKind,
     Incident,
     NodeResult,
+    RelationDiff,
     RunOutput,
     RunStatus,
     SchemaSnapshot,
 )
+from pipelinedoco.detector import detect
 from pipelinedoco.entrypoints.cli import app, data
+from pipelinedoco.faults import FAULTS
 
 
 def fake_detect(out: RunOutput, baseline: list[SchemaSnapshot] | None) -> Incident | None:
@@ -107,6 +111,26 @@ def test_run_exit_codes(
         assert out.metrics
 
 
+def test_run_compares_with_the_last_healthy_run(
+    recorded: Recorded, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    baseline = warehouse.landing_schemas("last-healthy-run")
+    FAULTS["F01"].apply(1)
+    failure = NodeResult(node="stg_trips", kind="model", message="Binder Error")
+    replace(monkeypatch, "adapters.postgres", "last_healthy_snapshots", lambda target: baseline)
+    replace(monkeypatch, "adapters.dbt", "build", lambda *args: [failure])
+    replace(monkeypatch, "detector", "detect", detect)
+
+    result = CliRunner().invoke(app, ["run", "--json"])
+
+    assert result.exit_code == 2, result.stderr
+    [(_, incident)] = recorded.saved
+    assert incident is not None
+    assert incident.schema_diff == {
+        "raw.trips": RelationDiff(added={"fare_amt": "DOUBLE"}, removed={"fare_amount": "DOUBLE"})
+    }
+
+
 def test_reset_restores_landing_and_records_a_healthy_run(
     doco_home: Path, recorded: Recorded
 ) -> None:
@@ -148,6 +172,36 @@ def test_run_without_postgres_names_the_fix(
     [line] = result.stderr.splitlines()
     assert "make up" in line
     assert "fake-password" not in line
+
+
+@pytest.mark.parametrize(
+    ("url", "hint"),
+    [
+        ("postgres//doco:fake-password@127.0.0.1:1/none", "POSTGRES_URL is not valid"),
+        ("postgresql://doco:fake-password%zz@127.0.0.1:1/none", "POSTGRES_URL is not valid"),
+        ("postgresql://doco@127.0.0.1:fake-password/none", "POSTGRES_URL"),
+    ],
+    ids=["no colon", "bad percent-encoding", "password in the place of the port"],
+)
+def test_bad_postgres_url_is_not_echoed(
+    doco_home: Path, monkeypatch: pytest.MonkeyPatch, url: str, hint: str
+) -> None:
+    """psycopg quotes the part of the URL that it cannot read."""
+    monkeypatch.setenv("POSTGRES_URL", url)
+
+    result = CliRunner().invoke(app, ["run", "--json"])
+
+    assert isinstance(result.exception, SystemExit), result.exception
+    assert result.exit_code == 1
+    assert result.stdout == ""
+    [line] = result.stderr.splitlines()
+    assert hint in line
+    assert [part for part in ("fake-password", "doco:", "127.0.0.1", "none") if part in line] == []
+
+
+@pytest.mark.parametrize("arguments", [["--bogus"], ["--target", "nope"]])
+def test_usage_errors_do_not_look_like_an_incident(arguments: list[str]) -> None:
+    assert CliRunner().invoke(app, ["run", *arguments]).exit_code == 1
 
 
 def test_run_on_databricks_is_not_built_yet(doco_home: Path) -> None:

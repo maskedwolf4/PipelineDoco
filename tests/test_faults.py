@@ -196,6 +196,13 @@ def test_broken_files_still_load(doco_home: Path, fault: str) -> None:
     assert warehouse.load_landing(doco_home / "warehouse.duckdb") == []
 
 
+def test_faults_do_not_stack(broken: Break, doco_home: Path) -> None:
+    FAULTS["F03"].apply(1)
+    FAULTS["F01"].apply(1)
+
+    assert read(doco_home / "landing") == broken("F01", 1).tables
+
+
 @pytest.mark.parametrize("fault", FAULT_IDS)
 def test_revert_restores_clean(doco_home: Path, fault: str) -> None:
     before = files(doco_home)

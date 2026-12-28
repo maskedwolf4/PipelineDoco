@@ -94,10 +94,12 @@ def prepare_clean() -> None:
 
 
 def restore_landing() -> None:
-    landing = doco_home() / "landing"
+    clean, landing = doco_home() / "clean", doco_home() / "landing"
+    if not clean.is_dir():
+        raise FileNotFoundError("No clean files: run `doco reset` first")
     if landing.exists():
         shutil.rmtree(landing)
-    shutil.copytree(doco_home() / "clean", landing)
+    shutil.copytree(clean, landing)
 
 
 def landing_schemas(run_id: str) -> list[SchemaSnapshot]:
@@ -127,10 +129,12 @@ def load_landing(db_path: Path) -> list[NodeResult]:
     if missing:
         message = f"Daily file {', '.join(missing)} has not arrived in landing/trips"
         return [NodeResult(node="raw.trips", kind="load", message=message)]
+    node = "warehouse"
     try:
         with duckdb.connect(str(db_path)) as con:
             con.begin()
             con.execute("create schema if not exists raw")
+            node = "raw.trips"
             con.execute(
                 """
                 create or replace table raw.trips as
@@ -139,13 +143,15 @@ def load_landing(db_path: Path) -> list[NodeResult]:
                 """,
                 [str(landing / "trips" / "*.parquet")],
             )
+            node = "raw.zones"
             con.execute(
                 "create or replace table raw.zones as from read_parquet(?, union_by_name = true)",
                 [str(landing / "zones" / "*.parquet")],
             )
+            node = "warehouse"
             con.commit()
     except duckdb.Error as exc:
-        return [NodeResult(node="warehouse", kind="load", message=str(exc))]
+        return [NodeResult(node=node, kind="load", message=str(exc))]
     return []
 
 

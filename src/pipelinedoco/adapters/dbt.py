@@ -21,6 +21,7 @@ def build(project_dir: Path, db_path: Path, work_dir: Path) -> list[NodeResult]:
         "DBT_PROFILES_DIR": str(project_dir),
         "DBT_TARGET_PATH": str(work_dir / "target"),
         "DBT_LOG_PATH": str(work_dir / "logs"),
+        "PYTHON_DOTENV_DISABLED": "1",  # dbt would load the secrets back from .env
     }
     dbt = str(Path(sys.executable).with_name("dbt"))
     try:

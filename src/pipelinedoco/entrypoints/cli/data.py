@@ -75,12 +75,19 @@ def _one_line_errors() -> Iterator[None]:
     """Turn the failures a user can fix into one line on stderr and exit code 1."""
     try:
         yield
-    except (psycopg.OperationalError, OSError) as exc:
+    # psycopg can quote a badly written URL, password included, so its text is never shown.
+    except psycopg.OperationalError:
+        message = "Cannot connect to Postgres: run `make up` and check POSTGRES_URL in .env"
+    except psycopg.ProgrammingError as exc:
+        if exc.sqlstate:  # The server refused our SQL, so the URL is fine.
+            raise
+        message = "POSTGRES_URL is not valid, see .env.example"
+    except OSError as exc:
         message = " ".join(str(exc).split())
-        if isinstance(exc, psycopg.OperationalError):
-            message = f"Postgres is not available, run `make up`: {message}"
-        typer.echo(message, err=True)
-        raise typer.Exit(1) from None
+    else:
+        return
+    typer.echo(message, err=True)
+    raise typer.Exit(1)
 
 
 def _show(result: dict[str, object], as_json: bool) -> None:
