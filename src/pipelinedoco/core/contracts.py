@@ -33,7 +33,7 @@ class Run(Contract):
     target: Target
     started_at: datetime
     finished_at: datetime
-    status: RunStatus
+    status: RunStatus | None = None  # None until the detector has judged the run
     git_sha: str
 
 
@@ -62,7 +62,7 @@ class RelationDiff(Contract):
 class NodeResult(Contract):
     """One failed step: a dbt node, or the load step before dbt."""
 
-    node: str
+    node: str  # dbt node name, "raw.<relation>", "warehouse" or "dbt"
     kind: Literal["model", "test", "load"]
     message: str
 
@@ -82,8 +82,9 @@ class Incident(Contract):
     failure_kind: FailureKind
     failed_node: str
     error_text: str
-    # relation -> changes since the last healthy run. Empty means compared, nothing changed.
-    schema_diff: dict[str, RelationDiff]
+    # relation -> changes since the last healthy run. Empty: compared, nothing changed.
+    # None: there was no healthy run to compare with.
+    schema_diff: dict[str, RelationDiff] | None
     status: Literal["open", "healing", "resolved", "escalated"] = "open"
     created_at: datetime
 

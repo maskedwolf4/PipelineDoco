@@ -5,7 +5,7 @@ from dotenv import load_dotenv
 
 from pipelinedoco.entrypoints.cli import data
 
-app = typer.Typer(no_args_is_help=True, add_completion=False)
+app = typer.Typer(no_args_is_help=True, add_completion=False, pretty_exceptions_enable=False)
 data.register(app)
 
 

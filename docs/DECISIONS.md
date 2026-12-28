@@ -21,6 +21,10 @@ One entry per choice that someone could reasonably question. Interviewers ask ab
 | D13 | Kafka runs locally, optional in the cloud | A managed cluster costs money while idle, and the demo works without it | Managed Kafka | Proposed |
 | D14 | Build with a lead agent and specialists that own separate folders | Parallel work without conflicts, and nobody approves their own work | One agent for everything, which uses fewer tokens | Proposed |
 | D15 | Specialists share one checkout instead of using git worktrees | Worktrees start from the default branch by default, so they would miss unmerged phase work | One worktree per agent | Proposed |
+| D16 | Faults change the delivered landing files, never the warehouse or the clean copy | A real source breaks the same way, and reset only has to copy the clean files back | Change the raw tables with SQL | Proposed |
+| D17 | Schema faults change all 31 daily files, row faults change one day | The fix can then reproduce the clean marts exactly, which is how a fix is scored | Change only the newest day | Proposed |
+| D18 | No uniqueness test on the zone table, although a real project would have one | The fault catalog defines F06 as silent, and this test would make it loud | Add the test and relabel F06 | Proposed |
+| D19 | `doco reset` keeps the run history and records one healthy run | Every scenario then has a clean baseline for the schema diff | Clear the history | Proposed |
 
 ## Details
 
