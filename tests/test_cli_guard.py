@@ -70,6 +70,17 @@ def test_guard_reports_blocked(db_path: Path) -> None:
     assert sorted(db_path.parent.rglob("*")) == files
 
 
+def test_guard_works_after_a_column_was_renamed(db_path: Path) -> None:
+    """Otherwise a write fails on the missing column, and never reaches the read-only check."""
+    with writable() as con:
+        con.execute("alter table raw.trips rename fare_amount to fare_amt")
+
+    result = guard()
+
+    assert result.exit_code == 0, result.output
+    assert shown(result)["blocked"] is True
+
+
 def test_guard_reports_not_blocked(db_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """The second layer is broken: the connection can write."""
     monkeypatch.setattr(warehouse, "readonly_connection", writable)

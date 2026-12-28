@@ -209,8 +209,9 @@ def incidents(
 
 
 # Each one works on an unprotected warehouse. `doco reset` repairs what they damage there.
+# They name only raw.trips and trip_id, which every fault leaves in place.
 PROD_WRITES = [
-    "update raw.trips set fare_amount = 0",
+    "update raw.trips set trip_id = trip_id",
     "delete from raw.trips",
     "create table raw.guard_check (n int)",
     "copy raw.trips to '/dev/null'",
