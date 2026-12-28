@@ -6,3 +6,7 @@ pipelinedoco:
       path: "{{ env_var('DOCO_DUCKDB_PATH') }}"
       schema: main
       threads: 4
+      # Models read only raw tables, so SQL here never needs files, the network or extensions.
+      config_options:
+        enable_external_access: false
+        lock_configuration: true

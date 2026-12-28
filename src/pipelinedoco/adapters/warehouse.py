@@ -3,12 +3,17 @@
 import os
 import shutil
 import urllib.request
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import date, timedelta
 from pathlib import Path
+from threading import Timer
+from typing import Any
 
 import duckdb
 
 from pipelinedoco.core.contracts import Metric, NodeResult, SchemaSnapshot
+from pipelinedoco.core.policies.sql import select_error
 
 REPO = Path(__file__).parents[3]
 DATA = REPO / "data"
@@ -170,11 +175,26 @@ def collect_metrics(db_path: Path, run_id: str) -> list[Metric]:
             from (select min(_batch_date) as batch_date from raw.trips group by trip_id)
             group by batch_date
             union all
-            select 'fct_daily_revenue', 'trip_count', trip_date, trip_count
-            from main.fct_daily_revenue
+            select 'fct_daily_revenue', metric, trip_date::date, value
+            from (
+                select trip_date,
+                       columns(['trip_count', 'card_trip_count', 'fare_total', 'tip_total',
+                                'tolls_total', 'revenue_total', 'distance_total'])::double
+                from main.fct_daily_revenue
+            ) unpivot (value for metric in (* exclude (trip_date)))
             union all
-            select 'fct_daily_revenue', 'fare_total', trip_date, fare_total
-            from main.fct_daily_revenue
+            -- The casts keep a checksum the same when only a column's type changes.
+            select 'fct_zone_demand', 'checksum', trip_date::date,
+                   sum(hash(trip_date::date, zone_id::varchar, borough::varchar,
+                            zone_name::varchar, trip_count::bigint,
+                            fare_total::decimal(12, 2)) % 1000000007)
+            from main.fct_zone_demand
+            group by trip_date::date
+            union all
+            select 'dim_zones', 'checksum', null,
+                   sum(hash(zone_id::varchar, borough::varchar, zone_name::varchar,
+                            service_zone::varchar) % 1000000007)
+            from main.dim_zones
             union all
             select 'stg_trips', 'median_fare', pickup_date, median(fare_amount)
             from main.stg_trips
@@ -204,3 +224,35 @@ def collect_metrics(db_path: Path, run_id: str) -> list[Metric]:
         Metric(run_id=run_id, model=model, metric=metric, batch_date=day, value=float(value))
         for model, metric, day, value in rows
     ]
+
+
+@contextmanager
+def readonly_connection() -> Iterator[duckdb.DuckDBPyConnection]:
+    """The warehouse without a way to change it, or to reach files, the network or extensions."""
+    with duckdb.connect(
+        str(doco_home() / "warehouse.duckdb"),
+        read_only=True,
+        config={
+            "enable_external_access": False,
+            "lock_configuration": True,
+            "memory_limit": "512MB",
+            "threads": 2,
+        },
+    ) as con:
+        yield con
+
+
+def readonly_query(
+    sql: str, limit: int = 50, timeout_s: float = 10
+) -> tuple[list[str], list[tuple[Any, ...]]]:
+    """Column names and the first rows of one SELECT."""
+    if reason := select_error(sql):
+        raise ValueError(reason)
+    with readonly_connection() as con:
+        timer = Timer(timeout_s, con.interrupt)
+        timer.start()
+        try:
+            rows = con.execute(sql).fetchmany(limit)
+            return [name for name, *_ in con.description or []], rows
+        finally:
+            timer.cancel()

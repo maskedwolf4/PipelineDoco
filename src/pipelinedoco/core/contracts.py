@@ -7,6 +7,7 @@ from enum import StrEnum
 from typing import Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field
+from pydantic.dataclasses import dataclass
 
 Target = Literal["duckdb", "databricks"]
 PrMode = Literal["local", "github"]
@@ -131,6 +132,18 @@ class Diagnosis(Contract):
 
 class Patch(Contract):
     diff: str  # unified diff against the commit in ValidationResult.base_sha
+
+
+@dataclass(frozen=True)
+class FileChange:
+    """One file a patch changes, as git reports it."""
+
+    status: str  # git's letter: A, D, M or T (another file type). A rename is a D and an A.
+    old_mode: str
+    new_mode: str
+    path: str
+    added: int
+    removed: int
 
 
 class ValidationResult(Contract):

@@ -151,7 +151,6 @@ def test_branch_keeps_its_commit(repo: Path) -> None:
 
     for message in ("one", "two"):  # The second time, the branch exists already.
         with git.patched_worktree(diff, git.head_sha(), branch="doco/heal-1") as worktree:
-            assert run_git(worktree, "symbolic-ref", "--short", "HEAD").strip() == "doco/heal-1"
             run_git(worktree, "commit", "--quiet", f"--message={message}")
 
     log = run_git(repo, "log", "--format=%s", "doco/heal-1").split()
@@ -159,6 +158,31 @@ def test_branch_keeps_its_commit(repo: Path) -> None:
     assert run_git(repo, "diff", "--name-only", "main", "doco/heal-1").split() == [STAGING]
     assert checkout(repo) == before
     assert leftovers(repo) == (0, [])
+
+
+def test_only_a_finished_body_moves_the_branch(repo: Path) -> None:
+    """A killed run leaves its worktree behind, which must not block the next run."""
+    diff = edit_staging(repo)
+    killed = repo / ".doco/worktrees/killed"
+    run_git(repo, "worktree", "add", "--quiet", "-b", "doco/heal-1", str(killed))
+
+    with git.patched_worktree(diff, git.head_sha(), branch="doco/heal-1") as worktree:
+        run_git(worktree, "commit", "--quiet", "--message=fixed")
+        commit = run_git(worktree, "rev-parse", "HEAD").strip()
+
+    assert run_git(repo, "rev-parse", "refs/heads/doco/heal-1").strip() == commit
+    assert run_git(repo, "log", "--format=%s", "doco/heal-1").split() == ["fixed", "first"]
+    assert leftovers(repo) == (1, [killed])
+
+    with (
+        pytest.raises(RuntimeError, match="body failed"),
+        git.patched_worktree(diff, git.head_sha(), branch="doco/heal-2") as worktree,
+    ):
+        run_git(worktree, "commit", "--quiet", "--message=failed")
+        raise RuntimeError("body failed")
+
+    branches = run_git(repo, "branch", "--format=%(refname:short)").split()
+    assert branches == ["doco/heal-1", "main"]
 
 
 def test_bad_patch_raises_what_git_said(repo: Path, tmp_path: Path) -> None:

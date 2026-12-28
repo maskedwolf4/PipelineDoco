@@ -533,3 +533,6 @@ def save_attempt(
 - `mask()` replaces longer values first and handles a token as URL user name and `@` inside a password.
 - `PatchError` lives in `adapters/git.py`. A rename is never reported as `M`. A binary change raises `PatchError`, because git gives no line counts for it.
 - `save_heal_result()` sets `incidents.status`: `pr_opened` gives `fix_proposed`, `retried_ok` and `no_action` give `resolved`, `escalated` gives `escalated`.
+- `FileChange` lives in `core/contracts.py`, because `core/policies` may not import an adapter.
+- `patched_worktree(..., branch=)` works on a detached HEAD and moves the branch to the worktree's commit after the `with` block ends without an error. The branch does not exist inside the block, so the opener pushes `HEAD:refs/heads/<branch>` from inside it, or pushes the branch after it.
+- Catch `PatchError` (the patch is at fault) before `RuntimeError` (git or the repository is). `staged_changes()` can raise it too.
