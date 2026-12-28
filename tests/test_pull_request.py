@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import traceback
 import urllib.error
+import urllib.parse
 import urllib.request
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -25,6 +26,7 @@ from test_git_adapter import (  # noqa: F401 - pytest needs the fixture's name h
     checkout,
     edit_staging,
     leftovers,
+    make_diff,
     repo,
     run_git,
 )
@@ -312,6 +314,7 @@ def test_log_text_cannot_break_out_of_its_fence(
     run_git(repo, "reset", "--quiet", "--hard")
     (repo / STAGING).write_text(f"{FILES[STAGING]}/*\n{hostile}\n*/\n", newline="")
     run_git(repo, "commit", "--quiet", "--all", "--message=hostile")
+    run_git(repo, "push", "--quiet", str(fake_github.remote), "main")
     diff = f"--- a/{STAGING}\n+++ b/{STAGING}\n@@ -1,7 +1,7 @@\n select\n     a,\n-    b\n+    c\n"
     rest = (repo / STAGING).read_bytes().decode().split("\n")[3:-1]
     diff = diff.replace("1,7", f"1,{3 + len(rest)}") + "".join(f" {line}\n" for line in rest)
@@ -353,6 +356,24 @@ def test_description_hides_secrets(opener: Opener, monkeypatch: pytest.MonkeyPat
 
     assert "cause ***" in text and "error ***" in text
     assert FAKE_SECRET not in text
+
+
+def test_long_text_is_trimmed_in_the_description_only(opener: Opener) -> None:
+    long_query = "select\n" + "".join(f"    column_{n},\n" for n in range(2000)) + "    a\nfrom t\n"
+    run_git(opener.repo, "reset", "--quiet", "--hard")  # only the query belongs in the diff
+    (opener.repo / "notes.txt").unlink()
+    diff = make_diff(opener.repo, lambda: (opener.repo / STAGING).write_text(long_query))
+    opener.patch = Patch(diff=diff)
+    log = "".join(f"log line {n}\n" for n in range(2000))
+    opener.incident = opener.incident.model_copy(update={"error_text": log})
+
+    text = Path(opener.open()).read_text()
+
+    assert "log line 0\n" in text and "log line 1999" not in text
+    assert "column_0," in text and "column_1999" not in text
+    assert text.count("... trimmed") == 2
+    assert len(text) < 65_536  # GitHub refuses more
+    assert run_git(opener.repo, "diff", str(opener.validation.base_sha), BRANCH) == diff
 
 
 def everything_shown(error: BaseException) -> str:
@@ -453,6 +474,128 @@ def test_failed_request_is_not_repeated_and_hides_the_token(
 
     assert TOKEN not in everything_shown(error.value)
     assert len(fake_github.requests) == 1  # a second one could open a second pull request
+
+
+def test_opening_twice_finds_the_pull_request_that_exists(
+    opener: Opener, fake_github: GitHub
+) -> None:
+    assert opener.open("github") == PULL_URL
+    commit = run_git(fake_github.remote, "rev-parse", BRANCH)
+    dates = run_git(opener.repo, "log", "-1", "--format=%at %ct", BRANCH).split()
+    assert dates == [str(int(opener.incident.created_at.timestamp()))] * 2
+
+    def answer() -> object:
+        if fake_github.requests[-1][0].get_method() == "GET":
+            return io.BytesIO(json.dumps([{"number": 7, "html_url": PULL_URL}]).encode())
+        reason = f"A pull request already exists for fake-owner:{BRANCH}."
+        body = {"message": "Validation Failed", "errors": [{"message": reason}]}
+        raise urllib.error.HTTPError(
+            "https://api.github.com", 422, "", Message(), io.BytesIO(json.dumps(body).encode())
+        )
+
+    fake_github.answer = answer
+    fake_github.requests.clear()
+
+    assert opener.open("github") == PULL_URL
+
+    assert run_git(fake_github.remote, "rev-parse", BRANCH) == commit
+    [(post, _), (lookup, timeout)] = fake_github.requests
+    assert (post.get_method(), lookup.get_method(), timeout) == ("POST", "GET", 30)
+    address, _, query = lookup.full_url.partition("?")
+    assert address == "https://api.github.com/repos/fake-owner/fake-repo/pulls"
+    assert urllib.parse.parse_qs(query)["head"] == [f"fake-owner:{BRANCH}"]
+    assert TOKEN not in lookup.full_url
+
+
+def test_different_patch_never_replaces_a_pushed_branch(
+    opener: Opener, fake_github: GitHub, commands: list[RecordedProcess]
+) -> None:
+    opener.open("github")
+    pushed = run_git(fake_github.remote, "rev-parse", BRANCH)
+    fake_github.requests.clear()
+    opener.patch = Patch(diff=opener.patch.diff.replace("+    c", "+    other"))
+
+    with pytest.raises(RuntimeError, match="rejected"):
+        opener.open("github")
+
+    assert run_git(fake_github.remote, "rev-parse", BRANCH) == pushed
+    assert fake_github.requests == []
+    for process in commands:
+        if "push" in process.command:
+            assert not any(arg.startswith(("-f", "--force", "+")) for arg in process.command)
+
+
+def newer_commit(root: Path) -> str:
+    """A commit on top of main that no branch has yet."""
+    return run_git(root, "commit-tree", "main^{tree}", "-p", "main", "-m", "newer").strip()
+
+
+@pytest.mark.parametrize("case", ["unpushed", "unknown-main", "no-main"])
+def test_base_that_is_not_on_github_is_refused(
+    opener: Opener,
+    fake_github: GitHub,
+    commands: list[RecordedProcess],
+    tmp_path: Path,
+    capfd: pytest.CaptureFixture[str],
+    case: str,
+) -> None:
+    if case == "unpushed":
+        base = newer_commit(opener.repo)
+        opener.validation = opener.validation.model_copy(update={"base_sha": base})
+    elif case == "unknown-main":
+        newer = newer_commit(fake_github.remote)
+        run_git(fake_github.remote, "update-ref", "refs/heads/main", newer)
+    else:
+        run_git(fake_github.remote, "update-ref", "-d", "refs/heads/main")
+    refs = run_git(fake_github.remote, "for-each-ref")
+
+    with pytest.raises(RuntimeError, match=r"(?i)push or merge.*fetch.*local mode") as error:
+        opener.open("github")
+
+    assert run_git(fake_github.remote, "for-each-ref") == refs
+    assert all("push" not in process.command for process in commands)
+    assert fake_github.requests == []
+    assert opener.branches() == ["main"]
+    assert not (opener.repo / ".doco/prs").exists()
+
+    encoded = base64.b64encode(f"x-access-token:{TOKEN}".encode()).decode()
+    [asked] = [process for process in commands if "ls-remote" in process.command]
+    assert any(encoded in value for value in asked.environment.values())
+    argv = [" ".join(process.command) for process in commands]
+    shown = "\n".join([everything_shown(error.value), *argv, *capfd.readouterr()])
+    files = b"\n".join(path.read_bytes() for path in tmp_path.rglob("*") if path.is_file())
+    for secret in (TOKEN, encoded):
+        assert secret not in shown
+        assert secret.encode() not in files
+
+    # Local mode publishes nothing, so it does not ask.
+    commands.clear()
+    opener.open("local")
+    assert all("ls-remote" not in process.command for process in commands)
+
+
+@pytest.mark.parametrize("case", ["newest", "main-moved-ahead"])
+def test_base_that_is_on_github_goes_through(
+    opener: Opener, fake_github: GitHub, case: str
+) -> None:
+    opener.validation = opener.validation.model_copy(update={"base_sha": git.head_sha()})
+    if case == "main-moved-ahead":
+        newer = newer_commit(fake_github.remote)
+        run_git(fake_github.remote, "update-ref", "refs/heads/main", newer)
+        run_git(opener.repo, "fetch", "--quiet", str(fake_github.remote), "main")
+
+    assert opener.open("github") == PULL_URL
+
+
+def test_failed_question_about_main_hides_the_token(opener: Opener, fake_github: GitHub) -> None:
+    fake_github.remote.rename(fake_github.remote.with_name("gone.git"))
+
+    with pytest.raises(RuntimeError, match="does not") as error:
+        opener.open("github")
+
+    assert TOKEN not in everything_shown(error.value)
+    assert fake_github.requests == []
+    assert opener.branches() == ["main"]
 
 
 @pytest.mark.parametrize("name", ["GITHUB_TOKEN", "GITHUB_REPO"])

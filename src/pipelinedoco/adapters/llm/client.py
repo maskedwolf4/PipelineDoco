@@ -122,6 +122,10 @@ def _ask_groq(model: str, system: str, user: str, schema: type[BaseModel]) -> _R
         timed_out = isinstance(exc, groq.APITimeoutError)
         raise _Unavailable(mask(f"groq: {exc}"), timed_out) from None
     except groq.GroqError as exc:
+        match getattr(exc, "body", None):
+            case {"error": {"code": "json_validate_failed"}}:
+                # Groq's answer, without usage, when the output limit cuts the JSON off.
+                return _Reply(text="", tokens=None, cut_off=True)
         raise LlmError(mask(f"groq: {exc}")) from None
     [choice] = completion.choices
     usage = completion.usage

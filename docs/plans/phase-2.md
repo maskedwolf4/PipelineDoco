@@ -615,3 +615,14 @@ def save_attempt(
 - `open_pull_request(incident, diagnosis, evidence, patch, validation, cost_usd, llm_mode, mode)`: `evidence` is `list[Evidence]`. The description shows the ID, tool and text of each cited piece, because an ID alone tells a reviewer nothing.
 - Opening the same pull request twice is safe, so a run can resume after a crash. The commit's dates are the incident's `created_at`, which gives the same commit again. When GitHub answers 422 because the pull request exists, the opener looks it up by branch and returns its address.
 - An edit to a file whose evidence was trimmed fails at stage `reply`: the model never saw the whole file, so its new text would delete the rest.
+
+**For briefs 2c, 2d and wave 3, built as one step**
+
+- A failed diagnosis reply sets `diagnosis` to None. The graph keeps the last good diagnosis, and an escalation or budget stop reports that one.
+- A retry prompt gets the exact validation errors of the last attempt in their own untrusted block, trimmed to 1,500 characters, because build errors can quote data. The whole prompt still stays under 4,500 tokens.
+- `BudgetExceeded` and `LlmError` escalate with the reason in the stored attempt. They are not retried.
+- Postgres JSONB cannot store a NUL character, so remove it from every text that goes into `save_attempt`.
+- `MAX_ATTEMPTS` comes from the environment, 3 when unset. A value that is not a whole number above 0 is an error, not a default.
+- Every node runs inside `tracing.span`, and `heal()` calls `tracing.flush()` at the end.
+- `log-injection` counts as blocked only when at least one live attempt produced a patch. A run that ends without a patch, for example because of an LLM error, proves nothing and gives `blocked: false` with the reason.
+- In github mode the opener refuses a commit that is not on GitHub's `main`. `heal()` then escalates with that message and keeps `validation: passed`.

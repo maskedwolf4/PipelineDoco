@@ -484,6 +484,32 @@ def test_reply_cut_off_by_the_limit_is_invalid_and_charged(world: World) -> None
     assert call["cost_usd"] == pytest.approx((1000 * 1.0 + 500 * 10.0) / 1e6)
 
 
+def groq_400(code: str) -> httpx.Response:
+    error = {"message": "no", "type": "invalid_request_error", "code": code}
+    return httpx.Response(400, json={"error": error | {"failed_generation": ""}})
+
+
+def test_json_cut_off_by_the_limit_is_invalid_and_charged(fallback: World) -> None:
+    """Groq answers with a 400 and no usage when the limit cuts strict JSON off."""
+    fallback.groq = lambda: groq_400("json_validate_failed")
+
+    with pytest.raises(client.InvalidReply):
+        ask()
+
+    [call] = fallback.saved
+    assert_worst_case(call, 1.0, 10.0)
+    assert fallback.requests == 1
+
+
+def test_any_other_400_is_not_an_invalid_reply(world: World) -> None:
+    world.groq = lambda: groq_400("context_length_exceeded")
+
+    with pytest.raises(client.LlmError):
+        ask()
+
+    assert world.saved == []
+
+
 def everything_shown(error: BaseException) -> str:
     """What a crash prints: the message, its causes and their messages."""
     return "".join(traceback.format_exception(error)) + repr(error)
