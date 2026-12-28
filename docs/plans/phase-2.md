@@ -546,3 +546,33 @@ def save_attempt(
 - A reply cut off by the limit (`finish_reason` is `length`) raises `InvalidReply` and is charged.
 - A 429 carries `retry-after`. The client waits for it, up to 60 seconds, before it gives up.
 - Live tests are cheap in money but not in requests: one heal is at least two calls.
+
+**Briefs 1a and 1b, fixed by their tests**
+
+*Both*
+- Call adapters through their module, for example `postgres.llm_spend(...)`, `dbt.build(...)`, `warehouse.readonly_query(...)`. The tests replace them there.
+
+*1a, LLM client*
+- `LlmError` names the variable when a price or limit is missing, zero, negative, `nan` or text, or when the primary model name is empty. Fallback prices are checked before the first call if a fallback model is set.
+- An unknown `LLM_MODE` raises `LlmError`; an empty one means mock.
+- The budget is checked again before the fallback call.
+- Provider errors are masked and raised `from None`, otherwise a traceback still shows the key.
+- An invalid reply is still charged.
+- Pass `AWS_REGION` to boto3 yourself, because boto3 does not read it. Bedrock may send a reasoning block before the text.
+- The mock diagnosis contains "no model was called".
+- Tracing uses `langfuse.get_client()`, imported inside the functions.
+
+*1a, MCP*
+- The `MCPServer` object is `server` in `mcp_server/server.py`, and `mcp_server/__init__.py` must not hide that module.
+- `call_tool` raises the SDK's `ToolError`.
+- Mask before trimming. The result is at most 8,000 characters, including any "trimmed" note.
+- An unknown incident's error names its ID. `get_schema_diff` answers differently for `{}` and `None`.
+- The words "faults" and "seed" and IDs like F01 may not appear in `mcp_server/`, not even in comments.
+
+*1b*
+- Only `ref`, `source` and `dbt` are allowed as Jinja names, so `{{ target }}` and `{{ this }}` are rejected. Keyword arguments are only tested when computed or unpacked.
+- Jinja that cannot be parsed is a violation, not a crash.
+- If `collect_metrics` raises `duckdb.Error`, for example because a patch drops a mart column, the result is `failed` at stage `metrics`.
+- `PatchError` from `staged_changes()` (a binary file) gives stage `apply`. Any other crash in `dbt.build` is passed on after cleanup.
+- Metric errors read exactly `fct_daily_revenue.fare_total 2024-01-03: expected 1.5, got 2.5`.
+- `guard-check` sends the same statements through both layers, and each one must work on an unprotected warehouse. A missing warehouse gives one line that mentions `doco reset`. An unreadable one must not count as blocked.
