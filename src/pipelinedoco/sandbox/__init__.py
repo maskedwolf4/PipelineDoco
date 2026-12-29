@@ -10,6 +10,7 @@ import duckdb
 
 from pipelinedoco.adapters import dbt, git, warehouse
 from pipelinedoco.core.contracts import Metric, Patch, ValidationResult
+from pipelinedoco.core.metrics import total_differences
 from pipelinedoco.core.policies.patch import added_comments, violations
 
 MAX_DIFFERENCES = 20
@@ -55,6 +56,7 @@ def _check(worktree: Path, sha: str, baseline: list[Metric]) -> ValidationResult
         try:
             found = warehouse.collect_metrics(copy, "sandbox")
             tables = warehouse.mart_digests(copy)
+            errors = total_differences(found)  # needs no healthy run
         # The patch dropped a column of a mart, emptied a table or invented the year 10000.
         except (duckdb.Error, TypeError, ValueError) as exc:
             errors = [f"The patched models cannot be measured: {exc}"]
@@ -63,7 +65,8 @@ def _check(worktree: Path, sha: str, baseline: list[Metric]) -> ValidationResult
     # The source may differ from the last healthy run, the models may not.
     expected = [metric for metric in baseline if not metric.model.startswith("raw.")]
     measured = [metric for metric in found if not metric.model.startswith("raw.")]
-    errors = _differences(expected, measured) if expected else []
+    # Every past day must match, and so must the number of days: stricter than "may not change".
+    errors += _differences(expected, measured) if expected else []
     return ValidationResult(
         status="failed" if errors else "passed",
         stage="metrics" if errors else None,

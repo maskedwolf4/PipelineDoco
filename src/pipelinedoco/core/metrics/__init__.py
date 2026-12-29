@@ -20,7 +20,8 @@ def total_differences(metrics: list[Metric]) -> list[str]:
             for model in ("raw.trips", "fct_daily_revenue")
         )
         # No raw total: the source renamed the fare or sent text, so it cannot be added up.
-        if raw and abs(fsum(raw) - fsum(mart)) >= SAME_TOTAL:
+        # `not <` and not `>=`, so that a total of NaN is a difference as well.
+        if raw and not abs(fsum(raw) - fsum(mart)) < SAME_TOTAL:
             differences.append(
                 f"{name} is {number(fsum(mart))} in fct_daily_revenue, "
                 f"but {number(fsum(raw))} in raw.trips"

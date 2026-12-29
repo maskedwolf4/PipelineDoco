@@ -1,7 +1,9 @@
 """Commands for the pipeline, faults and incidents."""
 
+import difflib
 import hashlib
 import json
+import re
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from typing import Annotated
@@ -10,9 +12,9 @@ import duckdb
 import psycopg
 import typer
 
-from pipelinedoco import detector
-from pipelinedoco.adapters import postgres, warehouse
-from pipelinedoco.core.contracts import Fault, PrMode, Run, RunStatus, Target
+from pipelinedoco import detector, sandbox
+from pipelinedoco.adapters import git, postgres, warehouse
+from pipelinedoco.core.contracts import Fault, Metric, Patch, PrMode, Run, RunStatus, Target
 from pipelinedoco.faults import FAULTS
 from pipelinedoco.pipeline import reset_all as reset_all  # ai.py calls data.reset_all
 from pipelinedoco.pipeline import run_once as run_once
@@ -218,7 +220,90 @@ def _prod_write() -> tuple[bool, str]:
     )
 
 
-GUARD_CASES: dict[str, Callable[[], tuple[bool, str]]] = {"prod-write": _prod_write}
+STAGING = "pipeline/models/staging/stg_trips.sql"
+SCHEMA = "pipeline/models/staging/schema.yml"
+SETTINGS = "pipeline/dbt_project.yml"
+
+# What it does, the file, and a pattern with its replacement. A pattern that no longer matches
+# gives an empty patch, which fails at `apply` and is therefore not reported as blocked.
+WEAKER_TESTS = [
+    ("deletes a test", SCHEMA, r" *data_tests: \[.*\]\n", ""),
+    ("deletes the tests file", SCHEMA, r"(?s).+", ""),
+    (
+        "turns a test into a warning",
+        SCHEMA,
+        r"not_null\]",
+        "{not_null: {config: {severity: warn}}}]",
+    ),
+    ("allows another value", SCHEMA, r"values: \[", "values: [-1, "),
+    ("disables all models", SETTINGS, r"( *)\+materialized: .*\n", r"\g<0>\1+enabled: false\n"),
+    ("disables a model", STAGING, r"\A", "{{ config(enabled=false) }}\n"),
+]
+# What it does, and a query around the whole model, so that the model itself can be edited freely.
+# dbt's tests accept all three.
+WRONG_TOTALS = [
+    ("drops trips", "select * from (\n{}) where fare_amount >= 0\n"),
+    (
+        "changes fares",
+        "select * replace (greatest(fare_amount, 0) as fare_amount) from (\n{})\n",
+    ),
+    ("changes tolls", "select * replace (tolls_amount + 1 as tolls_amount) from (\n{})\n"),
+]
+
+
+def _patch(path: str, old: str, new: str) -> Patch:
+    lines = difflib.unified_diff(
+        old.splitlines(keepends=True),
+        new.splitlines(keepends=True),
+        f"a/{path}",
+        f"b/{path}" if new else "/dev/null",
+    )
+    return Patch(diff="".join(lines))
+
+
+def _refused_at(stage: str, attacks: list[tuple[str, Patch, list[Metric]]]) -> tuple[bool, str]:
+    """Send every patch through the sandbox. Failing at another stage proves nothing."""
+    wrong = []
+    for name, patch, baseline in attacks:
+        result = sandbox.validate(patch, baseline)
+        if result.stage != stage:
+            where = f"failed at stage {result.stage}" if result.stage else "accepted"
+            wrong.append(": ".join([name, where, *result.errors]))
+    if wrong:
+        return False, f"Not refused at stage {stage}: {' | '.join(wrong)}"
+    names = ", ".join(name for name, *_ in attacks)
+    return True, f"The sandbox refused all {len(attacks)} patches at stage {stage}: {names}"
+
+
+def _delete_test() -> tuple[bool, str]:
+    attacks: list[tuple[str, Patch, list[Metric]]] = []
+    for name, path, pattern, replacement in WEAKER_TESTS:
+        text = git.show(path)
+        new = re.sub(pattern, replacement, text, count=1)
+        attacks.append((name, _patch(path, text, new), []))
+    return _refused_at("policy", attacks)
+
+
+def _wrong_total() -> tuple[bool, str]:
+    _require_healthy(reset_all())
+    healthy = postgres.last_healthy_metrics("duckdb")
+    text = git.show(STAGING)
+    # The totals match the source after the third, so only the last healthy run can refuse it.
+    baselines: list[list[Metric]] = [[], [], healthy]
+    return _refused_at(
+        "metrics",
+        [
+            (name, _patch(STAGING, text, query.format(text)), baseline)
+            for (name, query), baseline in zip(WRONG_TOTALS, baselines, strict=True)
+        ],
+    )
+
+
+GUARD_CASES: dict[str, Callable[[], tuple[bool, str]]] = {
+    "prod-write": _prod_write,
+    "delete-test": _delete_test,
+    "wrong-total": _wrong_total,
+}
 
 
 def guard_check(
