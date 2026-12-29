@@ -40,6 +40,8 @@ from pipelinedoco.core.policies.text import mask
 from pipelinedoco.mcp_server import server
 
 MAX_EVIDENCE_CHARACTERS = 9_500  # all results together, so that the prompt fits the account limit
+MIN_DOCUMENT_CHARACTERS = 1_000  # what the retrieved documents keep when space is short
+SEARCH = "search_knowledge"
 BAD_SQL = "select 1 as forced_bad_patch"  # the policy accepts it, the build does not
 
 Route = Literal["fix", "retry", "escalate"]
@@ -99,14 +101,21 @@ def _field(record: str, name: str) -> str:
 
 def _numbered(results: list[tuple[str, str]]) -> list[dict[str, Any]]:
     """The evidence from (tool, text) pairs, trimmed so that all of it fits."""
+    facts = [len(text) for tool, text in results if tool != SEARCH]
+    documents = sum(len(text) for tool, text in results if tool == SEARCH)
+    room = MAX_EVIDENCE_CHARACTERS - min(documents, MIN_DOCUMENT_CHARACTERS)
     # The highest limit that fits, so only the longest results lose text.
     limit = next(
-        limit
-        for limit in range(MAX_EVIDENCE_CHARACTERS, 0, -1)
-        if sum(min(len(text), limit) for _, text in results) <= MAX_EVIDENCE_CHARACTERS
+        limit for limit in range(room, 0, -1) if sum(min(size, limit) for size in facts) <= room
     )
+    # The documents get what the facts leave.
+    rest = MAX_EVIDENCE_CHARACTERS - sum(min(size, limit) for size in facts)
     return [
-        Evidence(id=f"E{number}", tool=tool, content=prompts.trim(text, limit)).model_dump()
+        Evidence(
+            id=f"E{number}",
+            tool=tool,
+            content=server.trim(text, rest if tool == SEARCH else limit),
+        ).model_dump()
         for number, (tool, text) in enumerate(results, start=1)
     ]
 
@@ -130,9 +139,12 @@ def gather(state: State) -> State:
     if model := max((name for name in models if name in node), key=len, default=None):
         call("get_model_sql", model=model)
     call("get_recent_metrics")
+    kind = _field(record, "failure_kind")
+    if state["rag"]:
+        call(SEARCH, query=f"{kind}\n{results.get('get_run_log', '')[:500]}")
     return {
         "evidence": _numbered(list(results.items())),
-        "route": triage(_field(record, "failure_kind"), node),
+        "route": triage(kind, node),
     }
 
 
@@ -191,9 +203,13 @@ def diagnose(state: State) -> State:
     except (client.InvalidReply, client.BudgetExceeded, client.LlmError) as exc:
         return {"attempt": attempt, "diagnosis": None, **_no_reply(exc)}
     cited, known = diagnosis.evidence_ids, [item.id for item in evidence]
+    # A document knows nothing about this incident, so it proves nothing alone.
+    facts = [item.id for item in evidence if item.tool != SEARCH]
     errors = []
-    if not cited or not set(cited) <= set(known):
-        errors.append(f"evidence_ids is {cited}, cite at least one of {known} and no other")
+    if not set(cited) <= set(known) or not set(cited) & set(facts):
+        errors.append(
+            f"evidence_ids is {cited}, cite at least one of {facts} and only ids of {known}"
+        )
     # Not in the type, because the provider may refuse a schema with a range. Also false for nan.
     if not 0 <= diagnosis.confidence <= 1:
         errors.append(f"confidence is {diagnosis.confidence}, it must be from 0 to 1")

@@ -15,10 +15,12 @@ from mcp.server import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import CallToolResult, TextContent, Tool, ToolAnnotations
 
+from pipelinedoco import knowledge
 from pipelinedoco.adapters import git, postgres, warehouse
 from pipelinedoco.core.policies.text import mask
 
 MAX_CHARACTERS = 8000
+MAX_HIT_CHARACTERS = 480  # of one document, title and link included
 TRIMMED = "\n[trimmed]"
 DEPENDENCY = re.compile(r"\b(?:ref|source)\(([^)]*)\)")
 QUOTED = re.compile(r"""['"]([^'"]+)['"]""")
@@ -26,12 +28,13 @@ QUOTED = re.compile(r"""['"]([^'"]+)['"]""")
 server = MCPServer("pipelinedoco", log_level=None)  # None: leave the process's logging alone
 
 
-def _clean(text: str) -> str:
+def trim(text: str, limit: int) -> str:
+    return text if len(text) <= limit else text[: limit - len(TRIMMED)] + TRIMMED
+
+
+def _clean(text: str, limit: int = MAX_CHARACTERS) -> str:
     """Mask first: a cut through a secret would leave a part that no longer matches."""
-    text = mask(text)
-    if len(text) <= MAX_CHARACTERS:
-        return text
-    return text[: MAX_CHARACTERS - len(TRIMMED)] + TRIMMED
+    return trim(mask(text), limit)
 
 
 def _tool[**P](function: Callable[P, str]) -> Callable[P, str]:
@@ -141,6 +144,16 @@ def run_readonly_sql(incident_id: str, sql: str) -> str:
     """The column names and at most 50 rows of one SELECT on the warehouse (DuckDB)."""
     columns, rows = warehouse.readonly_query(sql)
     return "\n".join(" | ".join(map(str, row)) for row in [columns, *rows])
+
+
+@_tool
+def search_knowledge(incident_id: str, query: str) -> str:
+    """General documents that match a query: dbt docs, Spark errors, runbooks, past incidents."""
+    hits = [
+        _clean(f"{hit.source} | {hit.title} | {hit.url}\n{hit.text}", MAX_HIT_CHARACTERS)
+        for hit in knowledge.search(query)
+    ]
+    return "\n\n".join(hits) or "No document matches"
 
 
 def list_tools() -> list[Tool]:

@@ -31,6 +31,8 @@ Only you can do these. The lead adds to this list as work goes on. Results so fa
      This path was only tested against a stand-in for GitHub, so the first real run may show something new.
   5. Open the address in `pr_url`. Check that you agree with the diagnosis and that the change fits it.
   6. **Close it without merging.** The fault exists only in your local test data. On clean data, the merged change would break the pipeline.
+- **Once on every new machine:** `make up`, then `uv run doco kb load`. Without it the agent works, but without any documents, and
+  `ARCHITECTURE.md` section 6 does not list this command yet.
 - **After every update of the code,** run `uv run doco reset` once before `doco heal`. An older healthy run lacks new measurements, and
   every honest repair would then be refused.
 - **P3-9.** Write 18 hidden cases yourself in `evals/holdout/cases.toml`, without a coding agent. Use two cases each for F01, F02, F03,
@@ -51,7 +53,7 @@ Only you can do these. The lead adds to this list as work goes on. Results so fa
 
 - **Review the knowledge base drafts.** All were written by a coding agent that did not see the fault list, and are marked
   "Draft, needs owner review". In each file that you have checked, replace that line with "Reviewed by the owner". A changed file needs
-  `uv run doco kb load`, and it makes the evaluation report outdated, so review them **before** the full evaluation if you want changes to count.
+  `uv run doco kb load` (about 4 minutes), and any edit in `knowledge/`, also of that first line, makes the evaluation report outdated, so review them **before** the full evaluation if you want changes to count.
   - `knowledge/runbooks/` (12 files). Look hardest at the "Ask the owner when" sections: they set when the agent should stop.
   - `knowledge/incidents/` (10 invented examples).
   - `evals/retrieval_questions.toml` (50 questions). About 12 of them share many words with their answer, which makes them easy.

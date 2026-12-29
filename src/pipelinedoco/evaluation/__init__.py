@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import NamedTuple
 from uuid import uuid4
 
-from pipelinedoco import agent, pipeline
+from pipelinedoco import agent, knowledge, pipeline
 from pipelinedoco.adapters import git, postgres, warehouse
 from pipelinedoco.adapters.llm import client
 from pipelinedoco.core.contracts import (
@@ -66,9 +66,16 @@ def run_eval(split: Split, variant: Variant) -> EvalReport | Incomplete:
         for case in cases:
             if case in done:
                 continue
-            result = _run_case(case, variant, clean)
-            # Checked after the case, so that no result of two code versions is ever kept.
-            if reason := _not_measured(result) or _code_change(code):
+            reason = _search_problem(variant)
+            if not reason:
+                result = _run_case(case, variant, clean)
+                # Checked after the case, so that no result of two code versions is ever kept.
+                reason = (
+                    _not_measured(result)
+                    or _without_documents(result, variant)
+                    or _code_change(code)
+                )
+            if reason:
                 return Incomplete(len(done), [c for c in cases if c not in done], reason)
             _append(path, result)
             done[case] = result
@@ -95,10 +102,10 @@ def run_eval(split: Split, variant: Variant) -> EvalReport | Incomplete:
 def _require_ready(variant: Variant) -> None:
     if client.mode() != "live":
         raise ValueError("An eval needs LLM_MODE=live, because mock replies measure nothing")
-    if variant == "rag":
-        raise ValueError("The knowledge base is not built yet, use --no-rag")
     if changed := git.uncommitted(AGENT_PATHS):
         raise ValueError(f"Commit the agent's code before an eval: {', '.join(changed)}")
+    if problem := _search_problem(variant):
+        raise ValueError(problem)
 
 
 @contextmanager
@@ -226,6 +233,24 @@ def _not_measured(result: CaseResult) -> str | None:
         return None
     last = _validation(result.attempts[-1])
     return "; ".join(last.errors) if last.status != "failed" and last.errors else None
+
+
+def _search_problem(variant: Variant) -> str | None:
+    """The agent goes on without documents, and its result would count as one with them."""
+    if variant == "rag":
+        try:
+            knowledge.search("a test failed")
+        except (ValueError, RuntimeError, OSError) as exc:
+            return f"The knowledge base cannot be searched: {exc}"
+    return None
+
+
+def _without_documents(result: CaseResult, variant: Variant) -> str | None:
+    if variant == "no-rag" or not result.incident_id:
+        return None
+    if any(item.tool == "search_knowledge" for item in result.evidence):
+        return None
+    return "The search in the knowledge base failed during the case"
 
 
 def _code_change(code: str) -> str | None:

@@ -45,6 +45,7 @@ One entry per choice that someone could reasonably question. Interviewers ask ab
 | D37 | `BAAI/bge-small-en-v1.5` for embeddings, on the CPU | Small enough for this machine (67 MB), MIT licence, no request quota | A hosted embedding model | Proposed |
 | D38 | Known limit: an incident holds up to 5 rows of a failed test, and a pull request shows them | The agent needs the values to find the cause. The taxi data is public. For private data, a real pull request would publish those rows on GitHub | Show only the shape of a value, such as `A999` | Proposed |
 | D39 | Known limit: whoever wrote the agent's prompts knew the kinds of faults in the catalog | The prompts hold no fault names, columns, values or examples, only general rules. Real failures of other kinds can still go worse than the dev numbers | Have the prompts written by someone who has not seen the catalog | Proposed |
+| D40 | The agent keeps hybrid search, although dense search found one more document (39 against 38 of 50) | One question is noise, and the questions are drafts that the owner has not reviewed. Exact error codes still need keywords. Changing it now would be tuning on the test | Dense search only | Proposed |
 
 ## Details
 

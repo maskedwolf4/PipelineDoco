@@ -4,13 +4,13 @@ Only the lead agent updates this file, after every pass, so a new session can co
 
 ## Now
 
-- **Phase:** 2
-- **Branch:** `phase-2`, created from `phase-1`
-- **Wave:** none. Phase 2 is final, stopped at the owner's request before phase 3
-- **Cases in progress and their agents:** none
+- **Phase:** 3
+- **Branch:** `phase-3`, created from `main` after the owner merged phases 1 and 2
+- **Wave:** everything is built. Now checks, freeze and the one full evaluation (D34)
+- **Cases in progress and their agents:** dress rehearsal of the eval with a fake model: test-writer
 - **Failed tries:** 0
-- **Blocker:** phase 3 waits for the owner's go-ahead, and for a Groq plan that allows more than 100 requests a day
-- **Next step:** after the go-ahead, create `phase-3` from `phase-2`, plan it, and start with sections 8 and 9 of `docs/plans/phase-2.md`
+- **Blocker:** none. P3-8 stays open, because the owner limited the phase to one full evaluation
+- **Next step:** `make check`, P3-1 to P3-6, at most 15 live requests on single cases, verifier, freeze, `make eval-dev` once. Plan: `docs/plans/phase-3.md`
 
 ## Phases
 
@@ -18,7 +18,7 @@ Only the lead agent updates this file, after every pass, so a new session can co
 |---|---|---|---|
 | 1. A pipeline you can break | Final, code at 8ce1f51 | FINAL, 2026-12-28, lowest score 9 | |
 | 2. An agent that fixes one failure | Final, code at d3caa64 | FINAL, 2026-12-28, lowest score 8 | |
-| 3. RAG, evals and guardrails | Not started | | |
+| 3. RAG, evals and guardrails | In progress | | |
 | 4. Fine-tuning and MLOps | Not started | | |
 | 5. Ship it | Not started | | |
 
@@ -43,3 +43,9 @@ One line per finished case: date, case, commit and what was learned.
 - 2026-12-28, P2-6: failed in its first live run, because the model added a comment that the log asked for. Fixed by keeping log text away from the step that writes the patch, not by stronger wording.
 - 2026-12-28, last hardening of phase 2: DuckDB and sqlglot read `//*` differently, which could hide a `drop table` in a patch. Both must agree now (d3caa64).
 - 2026-12-28, second verification of phase 2: FINAL. Three renamed columns that no case uses were repaired live on the first attempt, identical to clean data. P2-7 is for the owner.
+- 2026-12-29, phase 3 started from `main`. Phase 2 still passes. The owner limited the phase to one full evaluation.
+- 2026-12-29, P3-3 and P3-4: pass (2157498). All 13 catalog entries work on the real data. The silent checks miss a change that keeps every day between half and double the usual value.
+- 2026-12-29, P3-5 and P3-6: pass in the engineer's run (e21aacb). Each rule was switched off once to prove that the check is real.
+- 2026-12-29, eval runner built (e0201a9), no numbers yet. Late files and short locks recover without a model call (74f0eb2).
+- 2026-12-29, runbooks, invented incidents and retrieval questions drafted by a writer who did not see the fault catalog (f95bff4). They wait for the owner's review.
+- 2026-12-29, P3-1 and P3-2: pass. 1,150 chunks from four sources. `hit_at_5` on 50 draft questions: dense 39, keyword 29, hybrid 38 of 50. Hybrid search is not better than dense search here, and nothing was tuned after seeing the scores.
