@@ -1,0 +1,39 @@
+# Pinned downloads for the knowledge base. Both are Apache-2.0 and are never committed.
+
+[dbt_docs]
+base_url = "https://raw.githubusercontent.com/dbt-labs/docs.getdbt.com/37b550199ca357953af155a36b45d88ce263481c/website/docs/"
+licence = "Apache-2.0"
+pages = [
+    "docs/build/data-tests.md",
+    "docs/build/incremental-models.md",
+    "docs/build/sources.md",
+    "docs/deploy/source-freshness.md",
+    "docs/mesh/govern/model-contracts.md",
+    "guides/debug-errors.md",
+    "best-practices/how-we-structure/2-staging.md",
+    "best-practices/how-we-structure/3-intermediate.md",
+    "best-practices/how-we-structure/4-marts.md",
+    "reference/commands/retry.md",
+    "reference/commands/source.md",
+    "reference/dbt-jinja-functions/ref.md",
+    "reference/dbt-jinja-functions/source.md",
+    "reference/node-selection/graph-operators.md",
+    "reference/resource-configs/contract.md",
+    "reference/resource-configs/full_refresh.md",
+    "reference/resource-configs/severity.md",
+    "reference/resource-configs/store_failures.md",
+    "reference/resource-configs/unique_key.md",
+    "reference/resource-configs/where.md",
+    "reference/resource-properties/data-tests.md",
+    "faqs/Models/specifying-column-types.md",
+    "faqs/Project/exclude-table-from-freshness.md",
+    "faqs/Project/source-has-bad-name.md",
+    "faqs/Runs/checking-logs.md",
+    "faqs/Runs/failed-tests.md",
+    "faqs/Tests/uniqueness-two-columns.md",
+    "faqs/Troubleshooting/sql-errors.md",
+]
+
+[spark_errors]
+url = "https://raw.githubusercontent.com/apache/spark/v4.3.0/common/utils/src/main/resources/error/error-conditions.json"
+licence = "Apache-2.0"

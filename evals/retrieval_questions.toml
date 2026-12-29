@@ -1,0 +1,253 @@
+# Draft, needs owner review
+#
+# Each question names the one document that answers it best.
+
+[[question]]
+text = "Our dashboard number moved overnight and we merged a pull request the same day. How do I find out who is to blame, us or the upstream system?"
+source = "runbooks"
+document = "source-change-or-code-bug"
+
+[[question]]
+text = "Nobody touched the SQL and the input looks the same, yet the model gives a different answer every time it runs"
+source = "runbooks"
+document = "source-change-or-code-bug"
+
+[[question]]
+text = "IO Error: No files found that match the pattern 'landing/orders/2031-03-02*.csv'"
+source = "runbooks"
+document = "late-source-data"
+
+[[question]]
+text = "How many times should a job try again before a person gets involved when today's partition is still empty?"
+source = "runbooks"
+document = "late-source-data"
+
+[[question]]
+text = "Failure in test unique_stg_orders_order_id: Got 48 results, configured to fail if != 0"
+source = "runbooks"
+document = "duplicate-keys"
+
+[[question]]
+text = "Which of two records with the same id should I keep when the amounts are not the same?"
+source = "runbooks"
+document = "duplicate-keys"
+
+[[question]]
+text = "Failure in test relationships_stg_order_items_product_id__product_id__ref_stg_products_"
+source = "runbooks"
+document = "orphan-rows"
+
+[[question]]
+text = "Is it fine to insert a placeholder product so that sales lines have something to point to?"
+source = "runbooks"
+document = "orphan-rows"
+
+[[question]]
+text = "Failure in test accepted_values_stg_shipments_status: Got 1 result. Raw now also contains 'returned_to_sender'"
+source = "runbooks"
+document = "new-category-values"
+
+[[question]]
+text = "not_null_stg_orders_customer_id fails, but the ids are all there in the raw table"
+source = "runbooks"
+document = "unexpected-nulls"
+
+[[question]]
+text = "Can I replace an absent customer id with 0 to get the check through?"
+source = "runbooks"
+document = "unexpected-nulls"
+
+[[question]]
+text = "Binder Error: Referenced column \"phone\" not found in FROM clause! Candidate bindings: \"phone_number\""
+source = "runbooks"
+document = "changed-columns-and-types"
+
+[[question]]
+text = "Conversion Error: Could not convert string '19,90' to DECIMAL(12,2)"
+source = "runbooks"
+document = "changed-columns-and-types"
+
+[[question]]
+text = "fct_orders has 10,450 records while stg_orders has only 10,000"
+source = "runbooks"
+document = "joins-that-multiply-rows"
+
+[[question]]
+text = "Everything is green but finance says yesterday's sales figure is wrong. Where do I begin?"
+source = "runbooks"
+document = "wrong-totals-green-tests"
+
+[[question]]
+text = "Is it safe to rebuild a big table from scratch if the landing area only keeps the last three months?"
+source = "runbooks"
+document = "backfills-and-incremental-models"
+
+[[question]]
+text = "One model says ERROR and forty say SKIP. Which one should I look at?"
+source = "runbooks"
+document = "reading-dbt-errors"
+
+[[question]]
+text = "A deadline is close and a colleague proposes to turn the check into a warning. Is that acceptable?"
+source = "runbooks"
+document = "making-a-test-pass-honestly"
+
+[[question]]
+text = "Has it happened before that a big sale delayed the nightly export, and how long did we wait?"
+source = "incidents"
+document = "orders-file-three-hours-late"
+
+[[question]]
+text = "Sales figure went up a few percent right after customers could pay with a gift card plus a bank card"
+source = "incidents"
+document = "split-payments-doubled-revenue"
+
+[[question]]
+text = "In an earlier case, how did the team prove that contact_email was the right replacement and not billing_email?"
+source = "incidents"
+document = "customer-email-column-renamed"
+
+[[question]]
+text = "parcel state 'held' appeared, does it count as delivered?"
+source = "incidents"
+document = "unknown-shipment-status-held"
+
+[[question]]
+text = "Average item price jumped a hundredfold from one day to the next"
+source = "incidents"
+document = "product-prices-sent-in-cents"
+
+[[question]]
+text = "What did we do the last time old catalogue entries were erased and category revenue came out too low?"
+source = "incidents"
+document = "discontinued-products-deleted"
+
+[[question]]
+text = "Parcels without a matching order at first, and an hour later the same check finds nothing"
+source = "incidents"
+document = "shipments-loaded-before-orders"
+
+[[question]]
+text = "Why did sales from offline tills go missing from the incremental table?"
+source = "incidents"
+document = "weekend-orders-skipped"
+
+[[question]]
+text = "Compilation Error: Model 'model.shop.fct_orders' depends on a node named 'stg_order' which was not found"
+source = "dbt_docs"
+document = "guides/debug-errors"
+
+[[question]]
+text = "How can I write a check of my own as a plain SELECT that returns the bad records?"
+source = "dbt_docs"
+document = "docs/build/data-tests"
+
+[[question]]
+text = "I added a column to an incremental model, but it does not show up in the table after dbt run"
+source = "dbt_docs"
+document = "docs/build/incremental-models"
+
+[[question]]
+text = "Only re-execute the nodes that failed in the last invocation instead of the whole project"
+source = "dbt_docs"
+document = "reference/commands/retry"
+
+[[question]]
+text = "How do I make a test only warn below ten bad rows and error above that?"
+source = "dbt_docs"
+document = "reference/resource-configs/severity"
+
+[[question]]
+text = "Which table contains the failing records after dbt test, and are the old ones overwritten?"
+source = "dbt_docs"
+document = "reference/resource-configs/store_failures"
+
+[[question]]
+text = "Apply a generic test to recent rows only, not to the full history"
+source = "dbt_docs"
+document = "reference/resource-configs/where"
+
+[[question]]
+text = "This model has an enforced contract that failed: data_type mismatch, numeric without a scale"
+source = "dbt_docs"
+document = "reference/resource-configs/contract"
+
+[[question]]
+text = "dbt build did not complain about stale raw tables. Does it check their age at all?"
+source = "dbt_docs"
+document = "docs/deploy/source-freshness"
+
+[[question]]
+text = "The raw table is called api_orders_v2_final. Can I give it a nicer name in the project without renaming it?"
+source = "dbt_docs"
+document = "faqs/Project/source-has-bad-name"
+
+[[question]]
+text = "A lookup table that changes once a year always fails the staleness check of its source"
+source = "dbt_docs"
+document = "faqs/Project/exclude-table-from-freshness"
+
+[[question]]
+text = "How do I test that order_id together with line_number does not repeat?"
+source = "dbt_docs"
+document = "faqs/Tests/uniqueness-two-columns"
+
+[[question]]
+text = "What does a selection such as 2+fct_orders+1 or @stg_orders include?"
+source = "dbt_docs"
+document = "reference/node-selection/graph-operators"
+
+[[question]]
+text = "Prevent a very large table from ever being dropped and recreated, even if someone passes the flag"
+source = "dbt_docs"
+document = "reference/resource-configs/full_refresh"
+
+[[question]]
+text = "average order value query dies because some days have no orders and the count in the denominator is 0"
+source = "spark_errors"
+document = "DIVIDE_BY_ZERO"
+
+[[question]]
+text = "The value 'n/a' of the type \"STRING\" cannot be cast to \"INT\" because it is malformed"
+source = "spark_errors"
+document = "CAST_INVALID_INPUT"
+
+[[question]]
+text = "I select customer_id and sum(amount) but forgot to group by customer_id. What does Spark report?"
+source = "spark_errors"
+document = "MISSING_AGGREGATION"
+
+[[question]]
+text = "merge into orders fails since two incoming records hit the same existing order"
+source = "spark_errors"
+document = "MERGE_CARDINALITY_VIOLATION"
+
+[[question]]
+text = "both joined tables have a column status and Spark does not know which one I mean"
+source = "spark_errors"
+document = "AMBIGUOUS_REFERENCE"
+
+[[question]]
+text = "[TABLE_OR_VIEW_NOT_FOUND] stg_payments, although I can see it in another schema"
+source = "spark_errors"
+document = "TABLE_OR_VIEW_NOT_FOUND"
+
+[[question]]
+text = "UNION of the old and new shop orders fails: one side has 12 fields, the other 13"
+source = "spark_errors"
+document = "NUM_COLUMNS_MISMATCH"
+
+[[question]]
+text = "Can I put row_number() directly in a WHERE clause on Databricks?"
+source = "spark_errors"
+document = "INVALID_WHERE_CONDITION"
+
+[[question]]
+text = "(select price from products where ...) used as a single value gave back several records"
+source = "spark_errors"
+document = "SCALAR_SUBQUERY_TOO_MANY_ROWS"
+
+[[question]]
+text = "Syntax error caused by a leftover comma after the last column before FROM"
+source = "spark_errors"
+document = "TRAILING_COMMA_IN_SELECT"
