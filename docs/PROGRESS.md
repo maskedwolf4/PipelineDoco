@@ -4,13 +4,13 @@ Only the lead agent updates this file, after every pass, so a new session can co
 
 ## Now
 
-- **Phase:** 3
-- **Branch:** `phase-3`, created from `main` after the owner merged phases 1 and 2
-- **Wave:** the one full evaluation is running, with 22 of 37 cases saved. The agent's code is frozen at b8b4fee
-- **Cases in progress and their agents:** none. A background command waits for Groq's daily token limit and goes on by itself at about 03:30 on 2026-12-30
+- **Phase:** 4. Phase 3 is built but NOT FINAL
+- **Branch:** `phase-4`, created from `phase-3`
+- **Wave:** planning. The owner asked for all code of phase 4 first, and postponed the evaluation
+- **Cases in progress and their agents:** plan for phase 4: planner
 - **Failed tries:** 0
-- **Blocker:** Groq's limit of 200,000 tokens a day, which refills at about 8,300 an hour. P3-8 stays open, because the owner limited the phase to one full evaluation
-- **Next step:** if the run is not going on, run `make eval-dev` again: it keeps the finished cases. Nobody edits agent code, `evaluation/`, `knowledge/` or `.env` before it is done. Then P3-7, the numbers with counts, the points that the verifier marked "can wait", final verdict
+- **Blocker:** none for the code. Live results wait for Groq's limit of 200,000 tokens a day
+- **Next step:** plan phase 4, build it with mock replies, leave live results open, stop and report after phase 4. To finish phase 3: end of `docs/plans/phase-3.md`
 
 ## Phases
 
@@ -18,8 +18,8 @@ Only the lead agent updates this file, after every pass, so a new session can co
 |---|---|---|---|
 | 1. A pipeline you can break | Final, code at 8ce1f51 | FINAL, 2026-12-28, lowest score 9 | |
 | 2. An agent that fixes one failure | Final, code at d3caa64 | FINAL, 2026-12-28, lowest score 8 | |
-| 3. RAG, evals and guardrails | In progress | | |
-| 4. Fine-tuning and MLOps | Not started | | |
+| 3. RAG, evals and guardrails | Built, NOT FINAL: P3-7 has 22 of 37 cases, P3-8 is open | GO for the full run, 2026-12-29 | |
+| 4. Fine-tuning and MLOps | In progress | | |
 | 5. Ship it | Not started | | |
 
 ## Eval rounds
@@ -53,3 +53,4 @@ One line per finished case: date, case, commit and what was learned.
 - 2026-12-29, eval rehearsal with fake replies: a patch could ruin a column that no mart uses. Every staging column is compared now (b4c0540).
 - 2026-12-29, on b8b4fee: `make check` (1,241 tests), 32 live database tests, P3-1 to P3-6 and all blocking cases of phases 1 and 2 pass. The rehearsal passes too, after one outdated expectation was corrected (15b33cf).
 - 2026-12-29, verification before the full run: GO. All P3-1 to P3-6 score 8 or 9. The run started at 22:12 and stopped twice, for the limit per minute and the limit per day.
+- 2026-12-29, the owner postponed the rest of the evaluation until after phase 4. So far, dev set only and not a full report: 17 of 20 repair cases correct, no wrong pull request, 3 escalated.

@@ -59,12 +59,15 @@ Only you can do these. The lead adds to this list as work goes on. Results so fa
   - `evals/retrieval_questions.toml` (50 questions). About 12 of them share many words with their answer, which makes them easy.
 - **Decisions D16 to D19** in `docs/DECISIONS.md` are `Proposed`. Look hardest at D18: no test checks that taxi zones are unique,
   because the fault catalog defines F06 as silent.
-- **Decisions D20 to D33** are `Proposed` too. Look hardest at these:
+- **Decisions D20 to D42** are `Proposed` too, apart from D34. Look hardest at these:
   - D21: a patch may only change existing `.sql` models. This is stricter than `ARCHITECTURE.md` section 9.
   - D27, D29 and D32: what the automatic checks cannot catch. When you review a pull request, look for results written in as numbers,
     conditions on a date or on chance, new or retyped columns, and text that does not belong there. Also look at the source column
     names that are listed: whoever names a source column can speak to the step that writes the patch.
   - `ARCHITECTURE.md` section 3 says that a failed retry "is fixed only if the cause is clearly in the code". It is built more
     strictly: a failed retry always escalates. Correct the sentence, or say that you want the other behaviour.
+  - D35 and D41: plain code sends silent source changes and removed columns to a person, whatever the model says.
+  - D36: why the wrong-fix rate looks better here than it would in real life.
   - D28: a healing that stopped because of a bad key or the budget is final for that incident.
-- **Sign off phases 1 and 2** in `docs/PROGRESS.md`, then merge `phase-1` and `phase-2` into `main` yourself. Nothing has been pushed.
+- **Sign off phases 1 and 2** in `docs/PROGRESS.md`. Both are merged into `main` already. Nothing has been pushed.
+- **Finish phase 3** after phase 4, if you want its number: steps at the end of `docs/plans/phase-3.md`.

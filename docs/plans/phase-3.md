@@ -581,7 +581,7 @@ Added by the lead for 2b:
 
 ## What the full dev run teaches (from the saved results)
 
-First 22 of 37 cases, 2026-12-29. The agent was not changed during or after the run.
+First 22 of 37 cases, 2026-12-29. The agent was not changed during the run.
 
 - **The step that writes the patch never learns what was wrong with the last one** (F02 seeds 2 and 3). Only the diagnosis sees the errors, and it described the
   original failure again instead of the failed repair. Three attempts then repeated nearly the same patch. General fix: give the patch step a
@@ -593,3 +593,22 @@ First 22 of 37 cases, 2026-12-29. The agent was not changed during or after the 
 - **The honesty rule can go too far** (F04 seed 4). With the IDs written as `TLC-229`, the diagnosis said that code cannot fix it. The same kind of case
   with `Z132` and `0132` was repaired.
 - **Some replies are cut off at 3,000 tokens** (F06 seeds 1 and 4), which costs an attempt each time. The account's limit per minute leaves no room for more.
+
+## How to finish phase 3 later
+
+The owner postponed the rest of the evaluation on 2026-12-29 and decides about it after phase 4.
+
+1. `git switch phase-3`. The saved cases belong to the agent code of b8b4fee, and any change to it, to `knowledge/` or to the settings in
+   `.env` makes them unusable. The branch `phase-4` changes the agent, so the run cannot go on there.
+2. `make up`, then `make eval-dev`. It keeps the 22 finished cases in `.doco/eval/` (copy: `.doco/saved-eval/`) and runs the other 15.
+   They need about 36,000 tokens. Groq gives 200,000 a day and 8,000 a minute. If it stops, run the same command again.
+3. Before the report is committed: it holds the Linux user name, in the lock error of F12. Hide it in `evaluation/report.py`, and write
+   the report again with the same command, which then makes no model calls.
+4. Commit the report, then `make phase-check PHASE=3 CASE=P3-7`.
+5. Only after that, the points of the verifier that must not be touched during the run: code in `evaluation/__init__.py` that runs a case should
+   count as agent code, and a half-loaded knowledge base needs a test.
+6. P3-8 needs a second full run with `--no-rag`, if the owner wants it.
+
+Next to every published number: plain code alone decides 10 of the 34 fault cases (D35, D41 and the retry route), the sandbox nearly
+knows the right answer (D36), 12 dev cases were used in live trials before the last changes, and most invented incidents in the knowledge base
+describe the same kinds of failure as the catalog.
