@@ -6,24 +6,29 @@ Only the lead agent updates this file, after every pass, so a new session can co
 
 - **Phase:** 3
 - **Branch:** `phase-3`, created from `main` after the owner merged phases 1 and 2
-- **Wave:** PAUSED on 2026-12-29 at 12:25 for the Claude usage limit, which resets at 13:30. All code is written and frozen at b8b4fee
+- **Wave:** PAUSED on 2026-12-29 by the owner, until they type "continue". All code is written, and the agent's code is frozen at b8b4fee
 - **Cases in progress and their agents:** none. The first verification was stopped a few minutes after it started and has no result
 - **Failed tries:** 0
-- **Blocker:** the usage limit until 13:30. P3-8 stays open, because the owner limited the phase to one full evaluation
+- **Blocker:** waits for the owner's "continue". P3-8 stays open, because the owner limited the phase to one full evaluation
 - **Next step:** see "Continue after the pause" below
 
 ### Continue after the pause
 
-1. **Done on b8b4fee:** `make check` (1,241 tests), 32 live database tests, P3-1 to P3-6, all blocking cases of phase 2 with the live model.
-2. **Was still running at the pause, look at the result or run it again:** all cases of phase 1, and the rehearsal
-   `uv run pytest -q -m live tests/test_eval_live.py` (about 10 minutes, no model calls).
-3. **Not started:** the verification before the full run. It judges P3-1 to P3-6 and says GO or NO GO, without any live model call.
-4. **Then:** fix what it marks as "before the run", and repeat steps 1 and 2 if code changed.
+The owner starts the work again by typing "continue". Do not run anything again that passed on b8b4fee, unless code changes.
+
+1. **Done on b8b4fee, all passed:** `make check` (1,241 tests), 32 live database tests, P3-1 to P3-6, all blocking cases of phases 1
+   and 2.
+2. **Start here:** the rehearsal `tests/test_eval_live.py` finished with 31 passed and **2 failed**. Not looked into yet. A likely cause,
+   not checked: the test still expects the old behaviour for a removed column, which plain code escalates since b8b4fee (D41). Find out
+   whether the test or the product is wrong, fix that, and run only what the fix touches.
+3. **Not started:** the verification before the full run. It judges P3-1 to P3-6 and says GO or NO GO, without any live model call. A first
+   try was stopped without a result. Its leftovers: Postgres schema `verifier_a` and the `verifier` folder in the session's scratchpad.
+4. **Then:** fix what it marks as "before the run".
 5. **Then, once:** tell the owner, and run `make eval-dev`. About 35 minutes, 50 to 65 requests of the 100 a day. Nobody edits agent code or
    `knowledge/` meanwhile. If it stops, the same command goes on where it stopped.
 6. **Then:** commit the report, run P3-7, record the numbers with counts, and say how many escalations came only after a refused patch.
 
-Nothing is half-done: no file has uncommitted work.
+No file has uncommitted work, and nothing runs in the background.
 
 ## Phases
 
