@@ -880,6 +880,19 @@ def test_retrieved_text_never_reaches_the_patch_prompt(agent: Agent, shelf: Shel
 
 
 @pytest.mark.usefixtures("rag")
+def test_document_alone_proves_no_cause(agent: Agent, shelf: Shelf) -> None:  # noqa: F811
+    shelf.found = [hit(1, "duplicates are often a second delivery")]
+    values, _ = agent.run("gather")
+    document = next(item["id"] for item in values["evidence"] if item["tool"] == SEARCH)
+    fact = next(item["id"] for item in values["evidence"] if item["tool"] == "get_run_log")
+
+    for cited, accepted in (([document], False), ([fact], True), ([fact, document], True)):
+        agent.replies["diagnose"] = test_agent_graph.DIAGNOSIS | {"evidence_ids": cited}
+        values, _ = agent.run("diagnose")
+        assert (values["validation"] is None) == accepted, cited
+
+
+@pytest.mark.usefixtures("rag")
 def test_search_asks_for_the_kind_and_the_start_of_the_error(agent: Agent, shelf: Shelf) -> None:  # noqa: F811
     error = "".join(f"{number:05}" for number in range(1000))
     agent.incident["error_text"] = error
