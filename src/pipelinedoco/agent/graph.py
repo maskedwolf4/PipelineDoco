@@ -42,6 +42,7 @@ from pipelinedoco.mcp_server import server
 MAX_EVIDENCE_CHARACTERS = 9_500  # all results together, so that the prompt fits the account limit
 MIN_DOCUMENT_CHARACTERS = 1_000  # what the retrieved documents keep when space is short
 SEARCH = "search_knowledge"
+MAX_NODE_CHARACTERS = 120  # in a search: the name of a test can hold a long list of values
 BAD_SQL = "select 1 as forced_bad_patch"  # the policy accepts it, the build does not
 
 Route = Literal["fix", "retry", "escalate"]
@@ -141,7 +142,9 @@ def gather(state: State) -> State:
     call("get_recent_metrics")
     kind = _field(record, "failure_kind")
     if state["rag"]:
-        call(SEARCH, query=f"{kind}\n{results.get('get_run_log', '')[:500]}")
+        # The error of a failed test can be a bare count. Its name says what was tested.
+        error = results.get("get_run_log", "")[:500]
+        call(SEARCH, query=f"{kind} in {node[:MAX_NODE_CHARACTERS]}\n{error}")
     return {
         "evidence": _numbered(list(results.items())),
         "route": triage(kind, node),

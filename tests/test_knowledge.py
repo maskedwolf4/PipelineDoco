@@ -893,16 +893,28 @@ def test_document_alone_proves_no_cause(agent: Agent, shelf: Shelf) -> None:  # 
 
 
 @pytest.mark.usefixtures("rag")
-def test_search_asks_for_the_kind_and_the_start_of_the_error(agent: Agent, shelf: Shelf) -> None:  # noqa: F811
+def test_search_asks_for_the_kind_the_node_and_the_start_of_the_error(
+    agent: Agent,  # noqa: F811
+    shelf: Shelf,
+) -> None:
+    """The error of a failed test can be a bare count. Its node says what was tested."""
     error = "".join(f"{number:05}" for number in range(1000))
-    agent.incident["error_text"] = error
+    node = "unique_stg_trips_trip_id"
+    agent.incident |= {"failure_kind": "test_failure", "failed_node": node, "error_text": error}
 
     agent.run("gather")
 
-    [query] = shelf.queries
-    assert "model_error" in query
-    assert error[:500] in query
-    assert len(query) <= 540
+    assert shelf.queries == [f"test_failure in {node}\n{error[:500]}"]
+
+
+@pytest.mark.usefixtures("rag")
+def test_long_node_is_cut_in_the_search_and_the_error_is_not(agent: Agent, shelf: Shelf) -> None:  # noqa: F811
+    error = "e" * 1000
+    agent.incident |= {"failed_node": "n" * 1000, "error_text": error}
+
+    agent.run("gather")
+
+    assert shelf.queries == [f"model_error in {'n' * 120}\n{error[:500]}"]
 
 
 @pytest.mark.usefixtures("rag")
@@ -980,6 +992,9 @@ def test_prompt_fits_when_everything_is_long(agent: Agent, shelf: Shelf, kind: s
     retried = {"retry"} if kind == "infrastructure" else set()
     assert kept.keys() == EVIDENCE_TOOLS | {SEARCH} | retried
     assert sum(map(len, kept.values())) <= 9_500
+    # The largest prompt of all: the errors of an earlier attempt come on top.
+    evidence = [Evidence.model_validate(item) for item in values["evidence"]]
+    assert len("".join(prompts.diagnose(evidence, ["e" * 5000]))) / 3 < 4500
     assert "KNOWN 1" in kept[SEARCH]
     assert ERROR in kept["get_run_log"]
     assert FILES[STAGING].strip() in kept["get_model_sql"]
