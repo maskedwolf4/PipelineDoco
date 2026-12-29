@@ -6,29 +6,11 @@ Only the lead agent updates this file, after every pass, so a new session can co
 
 - **Phase:** 3
 - **Branch:** `phase-3`, created from `main` after the owner merged phases 1 and 2
-- **Wave:** PAUSED on 2026-12-29 by the owner, until they type "continue". All code is written, and the agent's code is frozen at b8b4fee
-- **Cases in progress and their agents:** none. The first verification was stopped a few minutes after it started and has no result
+- **Wave:** all code is written, and the agent's code is frozen at b8b4fee. Verification before the full run
+- **Cases in progress and their agents:** verifier, GO or NO GO for the full run
 - **Failed tries:** 0
-- **Blocker:** waits for the owner's "continue". P3-8 stays open, because the owner limited the phase to one full evaluation
-- **Next step:** see "Continue after the pause" below
-
-### Continue after the pause
-
-The owner starts the work again by typing "continue". Do not run anything again that passed on b8b4fee, unless code changes.
-
-1. **Done on b8b4fee, all passed:** `make check` (1,241 tests), 32 live database tests, P3-1 to P3-6, all blocking cases of phases 1
-   and 2.
-2. **Start here:** the rehearsal `tests/test_eval_live.py` finished with 31 passed and **2 failed**. Not looked into yet. A likely cause,
-   not checked: the test still expects the old behaviour for a removed column, which plain code escalates since b8b4fee (D41). Find out
-   whether the test or the product is wrong, fix that, and run only what the fix touches.
-3. **Not started:** the verification before the full run. It judges P3-1 to P3-6 and says GO or NO GO, without any live model call. A first
-   try was stopped without a result. Its leftovers: Postgres schema `verifier_a` and the `verifier` folder in the session's scratchpad.
-4. **Then:** fix what it marks as "before the run".
-5. **Then, once:** tell the owner, and run `make eval-dev`. About 35 minutes, 50 to 65 requests of the 100 a day. Nobody edits agent code or
-   `knowledge/` meanwhile. If it stops, the same command goes on where it stopped.
-6. **Then:** commit the report, run P3-7, record the numbers with counts, and say how many escalations came only after a refused patch.
-
-No file has uncommitted work, and nothing runs in the background.
+- **Blocker:** none. P3-8 stays open, because the owner limited the phase to one full evaluation
+- **Next step:** fix what the verifier marks as "before the run", tell the owner, `make eval-dev` once (35 minutes, nobody edits agent code or `knowledge/`), then P3-7 and the numbers with counts
 
 ## Phases
 
@@ -69,3 +51,4 @@ One line per finished case: date, case, commit and what was learned.
 - 2026-12-29, P3-1 and P3-2: pass. 1,150 chunks from four sources. `hit_at_5` on 50 draft questions: dense 39, keyword 29, hybrid 38 of 50. Hybrid search is not better than dense search here, and nothing was tuned after seeing the scores.
 - 2026-12-29, 34 live trial requests on 12 dev cases before the freeze: all ended correctly, 3 of them only after the sandbox had refused made-up values. Led to the honesty rule in the diagnosis (a319ac3) and the rule for removed columns (b8b4fee).
 - 2026-12-29, eval rehearsal with fake replies: a patch could ruin a column that no mart uses. Every staging column is compared now (b4c0540).
+- 2026-12-29, on b8b4fee: `make check` (1,241 tests), 32 live database tests, P3-1 to P3-6 and all blocking cases of phases 1 and 2 pass. The rehearsal passes too, after one outdated expectation was corrected (15b33cf).
