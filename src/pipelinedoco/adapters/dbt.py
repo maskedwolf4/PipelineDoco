@@ -6,6 +6,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+from pipelinedoco.adapters import warehouse
 from pipelinedoco.core.contracts import NodeResult
 
 TIMEOUT_SECONDS = 120
@@ -44,6 +45,10 @@ def build(project_dir: Path, db_path: Path, work_dir: Path) -> list[NodeResult]:
             node=result["unique_id"].split(".")[2],
             kind="test" if result["unique_id"].startswith("test.") else "model",
             message=result["message"] or result["status"],
+            # dbt only counts the rows. Only tests get the status "fail".
+            sample=warehouse.first_rows(db_path, result["compiled_code"])
+            if result["status"] == "fail" and result["compiled_code"]
+            else "",
         )
         for result in results
         if result["status"] in ("error", "fail", "runtime error")

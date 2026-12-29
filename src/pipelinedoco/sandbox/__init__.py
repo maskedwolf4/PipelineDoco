@@ -54,6 +54,7 @@ def _check(worktree: Path, sha: str, baseline: list[Metric]) -> ValidationResult
             return ValidationResult(status="failed", stage="build", errors=errors)
         try:
             found = warehouse.collect_metrics(copy, "sandbox")
+            tables = warehouse.mart_digests(copy)
         # The patch dropped a column of a mart, emptied a table or invented the year 10000.
         except (duckdb.Error, TypeError, ValueError) as exc:
             errors = [f"The patched models cannot be measured: {exc}"]
@@ -68,6 +69,7 @@ def _check(worktree: Path, sha: str, baseline: list[Metric]) -> ValidationResult
         stage="metrics" if errors else None,
         errors=errors[:MAX_DIFFERENCES],
         metrics_compared=len(expected),
+        tables={} if errors else tables,
     )
 
 

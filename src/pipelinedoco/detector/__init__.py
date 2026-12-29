@@ -62,6 +62,8 @@ def detect(out: RunOutput, baseline: list[SchemaSnapshot] | None) -> Incident | 
         return None
     main = next((f for f in out.failures if f.kind == "model"), out.failures[0])
     error_text = main.message
+    if main.sample:
+        error_text += f"\n\nFirst rows:\n{main.sample}"
     others = [f.node for f in out.failures if f is not main]
     if others:
         error_text += f"\n\nAlso failed: {', '.join(others)}"

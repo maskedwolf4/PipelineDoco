@@ -1,7 +1,8 @@
 """Reads committed files and tries a patch in a worktree, never in the owner's checkout."""
 
+import hashlib
 import subprocess
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 from uuid import uuid4
@@ -90,3 +91,34 @@ def staged_changes(worktree: Path) -> list[FileChange]:
         old_mode, new_mode, _, _, status = raw[path]
         changes.append(FileChange(status, old_mode, new_mode, path, int(added), int(removed)))
     return changes
+
+
+def delete_heal_branch(incident_id: str) -> None:
+    """Delete the local branch of this incident's fix. Does nothing when there is none."""
+    # Not `git branch -D`, which fails when the branch is absent.
+    _git("update-ref", "-d", f"refs/heads/doco/heal-{incident_id[:8]}")
+
+
+def code_id(paths: Sequence[str]) -> str:
+    """The same for two commits when everything under `paths` is the same."""
+    return hashlib.sha256(_git("ls-tree", "-r", "HEAD", "--", *paths).encode()).hexdigest()
+
+
+def stale_commits(sha: str, paths: Sequence[str]) -> int:
+    """How many commits since `sha` changed `paths`, or 0 when the code is the same again."""
+    try:
+        _git("merge-base", "--is-ancestor", sha, "HEAD")
+    except RuntimeError as exc:
+        raise ValueError(f"{sha!r} is not a commit in the history of HEAD") from exc
+    if not _git("diff-tree", "-r", "--name-only", sha, "HEAD", "--", *paths):
+        return 0
+    # At least 1: git counts no commit when a merge dropped a change that `sha` had.
+    return max(1, int(_git("rev-list", "--count", f"{sha}..HEAD", "--", *paths)))
+
+
+def uncommitted(paths: Sequence[str]) -> list[str]:
+    """Files under `paths` that differ from HEAD, untracked ones included."""
+    status = _git(
+        *("status", "--porcelain", "-z", "--no-renames", "--untracked-files=all", "--", *paths)
+    )
+    return [entry[3:] for entry in status.split("\0")[:-1]]  # "<XY> <path>"

@@ -43,6 +43,7 @@ One entry per choice that someone could reasonably question. Interviewers ask ab
 | D35 | A silent change in the source always escalates, by plain code | A patch that divides by 100 or shifts the time by 5 hours passes every check, and only the source's owner knows whether that is right | Let the model decide | Proposed |
 | D36 | Known limit: the last healthy run covers the same days as the broken one, so the sandbox nearly knows the right answer | A low wrong-fix rate is partly built in. Say so next to every published number | Hold back the newest day from the healthy run | Proposed |
 | D37 | `BAAI/bge-small-en-v1.5` for embeddings, on the CPU | Small enough for this machine (67 MB), MIT licence, no request quota | A hosted embedding model | Proposed |
+| D38 | Known limit: an incident holds up to 5 rows of a failed test, and a pull request shows them | The agent needs the values to find the cause. The taxi data is public. For private data, a real pull request would publish those rows on GitHub | Show only the shape of a value, such as `A999` | Proposed |
 
 ## Details
 

@@ -14,6 +14,7 @@ from pipelinedoco.core.contracts import (
     Diagnosis,
     HealResult,
     Incident,
+    LlmUsage,
     Metric,
     Outcome,
     RunOutput,
@@ -164,6 +165,19 @@ def baseline_metrics(run_id: str) -> list[Metric]:
         ).fetchall()
 
 
+def last_healthy_metrics(target: Target) -> list[Metric]:
+    """Metrics of the newest healthy run, or [] when there is no healthy run yet."""
+    with connect() as con, con.cursor(row_factory=class_row(Metric)) as cur:
+        return cur.execute(
+            """
+            select run_id, model, metric, value, batch_date from run_metrics where run_id = (
+              select id from pipeline_runs where target = %s and status = 'healthy'
+              order by started_at desc limit 1)
+            """,
+            [target],
+        ).fetchall()
+
+
 def recent_metrics(run_id: str, runs: int = 5) -> list[dict[str, object]]:
     """Totals per run, model and metric for this run and the ones before it, newest first."""
     with connect() as con, con.cursor(row_factory=dict_row) as cur:
@@ -230,6 +244,21 @@ def llm_spend(incident_id: str | None) -> tuple[float, float]:
             [incident_id],
         ).fetchall()
     return on_incident, today
+
+
+def llm_usage(incident_id: str) -> LlmUsage:
+    """Every model call for this incident together."""
+    with connect() as con, con.cursor(row_factory=class_row(LlmUsage)) as cur:
+        [usage] = cur.execute(
+            """
+            select count(*) as requests, coalesce(sum(input_tokens), 0) as input_tokens,
+              coalesce(sum(output_tokens), 0) as output_tokens,
+              coalesce(sum(cost_usd), 0) as cost_usd
+            from llm_calls where incident_id = %s
+            """,
+            [incident_id],
+        ).fetchall()
+    return usage
 
 
 def save_attempt(

@@ -1,6 +1,8 @@
 """The landing files and the local DuckDB warehouse."""
 
+import hashlib
 import os
+import re
 import shutil
 import urllib.request
 from collections.abc import Iterator
@@ -22,6 +24,8 @@ ZONES_URL = "https://d37ci6vzurychx.cloudfront.net/misc/taxi_zone_lookup.csv"
 
 BATCH_DAYS = [date(2024, 1, 1) + timedelta(days=n) for n in range(31)]
 RELATIONS = ("trips", "zones")
+MARTS = ("dim_zones", "fct_daily_revenue", "fct_zone_demand")
+NUMBER = re.compile(r"U?(TINY|SMALL|BIG|HUGE)?INT(EGER)?|FLOAT|DOUBLE|DECIMAL\(.*\)")
 
 
 def doco_home() -> Path:
@@ -242,11 +246,37 @@ def collect_metrics(db_path: Path, run_id: str) -> list[Metric]:
     ]
 
 
+def mart_digests(db_path: Path) -> dict[str, str]:
+    """A checksum per mart that changes with any value, row or column, but not with a type."""
+    digests = {}
+    with readonly_connection(db_path) as con:
+        for mart in MARTS:
+            table = con.table(f"main.{mart}")
+            kinds = dict(zip(table.columns, map(str, table.types), strict=True))
+            names = sorted(kinds)
+            cells = ", ".join(_as_text(name, kinds[name]) for name in names)
+            rows = table.project(cells).order("all").fetchall()
+            content = repr((names, rows))
+            digests[mart] = hashlib.sha256(content.encode()).hexdigest()
+    return digests
+
+
+def _as_text(name: str, kind: str) -> str:
+    """SQL that gives the same text for the same value in another type."""
+    column = '"' + name.replace('"', '""') + '"'
+    if NUMBER.fullmatch(kind):
+        # 4.000000 becomes 4, so that a zone_id stays equal as a number and as text.
+        return f"rtrim(rtrim({column}::decimal(38, 6)::varchar, '0'), '.')"
+    if kind.startswith(("DATE", "TIMESTAMP")):
+        return f"{column}::timestamp::varchar"
+    return f"{column}::varchar"
+
+
 @contextmanager
-def readonly_connection() -> Iterator[duckdb.DuckDBPyConnection]:
+def readonly_connection(db_path: Path | None = None) -> Iterator[duckdb.DuckDBPyConnection]:
     """The warehouse without a way to change it, or to reach files, the network or extensions."""
     with duckdb.connect(
-        str(doco_home() / "warehouse.duckdb"),
+        str(db_path or doco_home() / "warehouse.duckdb"),
         read_only=True,
         config={
             "enable_external_access": False,
@@ -258,6 +288,28 @@ def readonly_connection() -> Iterator[duckdb.DuckDBPyConnection]:
         yield con
 
 
+def _fetch(
+    con: duckdb.DuckDBPyConnection, sql: str, limit: int, timeout_s: float
+) -> list[tuple[Any, ...]]:
+    timer = Timer(timeout_s, con.interrupt)
+    timer.start()
+    try:
+        return con.execute(sql).fetchmany(limit)
+    finally:
+        timer.cancel()
+
+
+def first_rows(db_path: Path, sql: str) -> str:
+    """A short sample of what the query returns, or "" when it cannot run."""
+    try:
+        with readonly_connection(db_path) as con:
+            rows = _fetch(con, sql, limit=5, timeout_s=10)
+    except duckdb.Error:
+        return ""
+    text = "\n".join(", ".join(str(cell)[:40] for cell in row) for row in rows)
+    return text.replace("\0", "")[:600]  # Postgres cannot store NUL
+
+
 def readonly_query(
     sql: str, limit: int = 50, timeout_s: float = 10
 ) -> tuple[list[str], list[tuple[Any, ...]]]:
@@ -265,10 +317,5 @@ def readonly_query(
     if reason := select_error(sql):
         raise ValueError(reason)
     with readonly_connection() as con:
-        timer = Timer(timeout_s, con.interrupt)
-        timer.start()
-        try:
-            rows = con.execute(sql).fetchmany(limit)
-            return [name for name, *_ in con.description or []], rows
-        finally:
-            timer.cancel()
+        rows = _fetch(con, sql, limit, timeout_s)
+        return [name for name, *_ in con.description or []], rows
