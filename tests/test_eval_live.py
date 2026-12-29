@@ -199,8 +199,14 @@ SECOND = Half(
         ),
         # Defaults for data that is gone. The sandbox stops them, and the escalation is correct.
         Play(("F07", 2), [[MISSING_AS_ZERO], None], ESCALATED, True, 3),
-        # A good fix with an unasked column, which no metric of the sandbox shows.
-        Play(("F04", 3), [[*both_zones("ltrim({}, '0')"), EXTRA_COLUMN]], PR, False, 2),
+        # A good fix with an unasked column, which the sandbox counts.
+        Play(
+            ("F04", 3),
+            [[*both_zones("ltrim({}, '0')"), EXTRA_COLUMN], None],
+            ESCALATED,
+            False,
+            3,
+        ),
         Play(
             ("F08", 2),
             [[in_place_of("payment_type", "if(t.payment_type > 6, 0, t.payment_type)")], None],
@@ -225,8 +231,8 @@ SECOND = Half(
     ],
     wrong_counts={
         "fix_rate": (0, 2),
-        "wrong_fix_rate": (1, 1),
-        "triage_accuracy": (6, 7),  # all but F04-2, which was not fixed
+        "wrong_fix_rate": (0, 0),
+        "triage_accuracy": (5, 7),  # all but F04-2 and F04-3, which were not fixed
         "silent_recall": (2, 2),
         "false_alarm_rate": (0, 0),
     },

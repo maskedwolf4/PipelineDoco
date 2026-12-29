@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import shutil
 from collections.abc import Callable, Iterable
 from datetime import date
@@ -182,6 +183,77 @@ def test_reading_the_old_table_is_stopped_before_dbt(project: Path, renamed: lis
 
 
 # From here on, dbt is replaced.
+
+
+MODELS = (
+    "staging/stg_trips",
+    "staging/stg_zones",
+    "intermediate/int_trips_enriched",
+    "marts/dim_zones",
+    "marts/fct_daily_revenue",
+    "marts/fct_zone_demand",
+)
+
+
+def build_without_dbt(project_dir: Path, db_path: Path, work_dir: Path) -> list[NodeResult]:
+    """Runs the SQL of the patched models. Their few dbt calls are filled in here."""
+    with duckdb.connect(str(db_path)) as con:
+        for model in MODELS:
+            sql = (project_dir / f"models/{model}.sql").read_text()
+            sql = sql.replace("{{ dbt.type_string() }}", "varchar")
+            sql = re.sub(r"{{ ref\('(\w+)'\) }}", r"main.\1", sql)
+            sql = re.sub(r"{{ source\('(\w+)', '(\w+)'\) }}", r"\1.\2", sql)
+            con.execute(f"create or replace table main.{Path(model).name} as {sql}")
+    return []
+
+
+LAST_TOTAL = "sum(trip_distance) as distance_total"
+
+
+@pytest.mark.parametrize(
+    ("path", "old", "new", "wrong"),
+    [
+        (STAGING, "", "", None),
+        (STAGING, "t.DOLocationID", "264", "stg_trips.checksum 2024-01-"),
+        (STAGING, "t.tpep_dropoff_datetime", "t.tpep_pickup_datetime", "stg_trips.checksum 2024-"),
+        (
+            MART,
+            LAST_TOTAL,
+            f"{LAST_TOTAL},\n    avg(total_amount) as revenue_per_trip",
+            "fct_daily_revenue.column_count: expected 8.0, got 9.0",
+        ),
+    ],
+    ids=["honest", "dropoff-zone", "dropoff-time", "extra-column"],
+)
+def test_damage_that_no_mart_shows_is_refused(
+    project: Path,
+    renamed: list[Metric],
+    monkeypatch: pytest.MonkeyPatch,
+    path: str,
+    old: str,
+    new: str,
+    wrong: str | None,
+) -> None:
+    """Every patch repairs the renamed column, and all but the first do one thing more."""
+    monkeypatch.setattr(dbt, "build", build_without_dbt)
+
+    def change() -> None:
+        for file, before, after in (
+            (STAGING, "t.PULocationID", "t.pickup_location_id"),
+            (path, old, new),
+        ):
+            text = (project / file).read_text()
+            assert before in text
+            (project / file).write_text(text.replace(before, after) if before else text)
+
+    result = sandbox.validate(Patch(diff=make_diff(project, change)), renamed)
+
+    if wrong is None:
+        assert (result.status, result.stage, result.errors) == ("passed", None, [])
+    else:
+        assert (result.status, result.stage) == ("failed", "metrics"), result.errors
+        assert result.errors
+        assert all(error.startswith(wrong) for error in result.errors)
 
 
 def test_dbt_gets_the_patched_commit_and_a_copy(project: Path, fake_dbt: FakeDbt) -> None:
@@ -585,7 +657,7 @@ def test_models_that_cannot_be_measured_are_a_failure_not_a_crash(
 
 
 def test_marts_without_a_digest_are_a_failure_not_a_crash(project: Path, fake_dbt: FakeDbt) -> None:
-    """An extra column is not measured, and its values may not fit the digest's number type."""
+    """The values of an extra column may not fit the digest's number type."""
     fake_dbt.digests_error = duckdb.ConversionException("Could not cast value nan to DECIMAL(38,6)")
 
     status, stage, errors, _ = check(project, fake_dbt, [metric(1)], [metric(1)])

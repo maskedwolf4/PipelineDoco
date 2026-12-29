@@ -27,6 +27,30 @@ DAILY_TOTALS = (
     "distance_total",
 )
 
+MODELS = (
+    "stg_trips",
+    "stg_zones",
+    "int_trips_enriched",
+    "dim_zones",
+    "fct_daily_revenue",
+    "fct_zone_demand",
+)
+STG_TRIPS_COLUMNS = (
+    "trip_id",
+    "pickup_at",
+    "dropoff_at",
+    "pickup_date",
+    "pickup_hour",
+    "pickup_zone_id",
+    "dropoff_zone_id",
+    "payment_type",
+    "trip_distance",
+    "fare_amount",
+    "tip_amount",
+    "tolls_amount",
+    "total_amount",
+)
+
 # Ends when stdin closes. The alarm ends it, and the read below, if the test never gets that far.
 HOLD_LOCK = """
 import signal, sys, duckdb
@@ -42,11 +66,18 @@ def rows(db_path: Path, sql: str) -> list[tuple[Any, ...]]:
         return con.execute(sql).fetchall()
 
 
-def mart_metrics(db_path: Path) -> dict[tuple[str, str, date | None], float]:
+def all_metrics(db_path: Path) -> dict[tuple[str, str, date | None], float]:
     return {
         (m.model, m.metric, m.batch_date): m.value
         for m in warehouse.collect_metrics(db_path, "run-1")
-        if m.model.startswith(("fct_", "dim_"))
+    }
+
+
+def mart_metrics(db_path: Path) -> dict[tuple[str, str, date | None], float]:
+    return {
+        key: value
+        for key, value in all_metrics(db_path).items()
+        if key[0].startswith(("fct_", "dim_"))
     }
 
 
@@ -213,6 +244,8 @@ def test_metrics_skip_raw_fare_when_column_is_gone(
         ("dim_zones", "checksum"),
         *((model, "row_count") for model in ("fct_daily_revenue", "fct_zone_demand", "dim_zones")),
         *((model, "date_sum") for model in ("fct_daily_revenue", "fct_zone_demand")),
+        *((model, "column_count") for model in MODELS),
+        ("stg_trips", "checksum"),
         ("stg_trips", "median_fare"),
         *(("stg_trips", f"hour_share_{hour:02}") for hour in range(24)),
         ("stg_zones", "row_count"),
@@ -239,12 +272,13 @@ def test_metrics_count_zone_rows_and_keys(clean_build: CleanBuild, tmp_path: Pat
             if m.model == "stg_zones"
         }
 
-    assert zones() == {("row_count", None): 5, ("distinct_zone_id", None): 5}
+    columns = {("column_count", None): 4}
+    assert zones() == columns | {("row_count", None): 5, ("distinct_zone_id", None): 5}
 
     with duckdb.connect(str(db_path)) as con:
         con.execute("insert into main.stg_zones from main.stg_zones where zone_id in ('4', '132')")
 
-    assert zones() == {("row_count", None): 7, ("distinct_zone_id", None): 5}
+    assert zones() == columns | {("row_count", None): 7, ("distinct_zone_id", None): 5}
 
 
 def test_run_compares_its_numbers_with_the_last_healthy_run(
@@ -364,18 +398,71 @@ def change_types_and_order(db_path: Path) -> None:
             select service_zone, zone_name, borough, zone_id from main.dim_zones order by zone_name
             """
         )
+        con.execute(
+            """
+            create or replace table main.stg_trips as
+            select total_amount::double as total_amount, tolls_amount::double as tolls_amount,
+                   tip_amount::double as tip_amount, fare_amount::decimal(18, 2) as fare_amount,
+                   trip_distance::double as trip_distance, payment_type::bigint as payment_type,
+                   dropoff_zone_id::integer as dropoff_zone_id,
+                   pickup_zone_id::integer as pickup_zone_id, pickup_hour::bigint as pickup_hour,
+                   pickup_date::timestamp as pickup_date, dropoff_at::timestamp_ns as dropoff_at,
+                   pickup_at::timestamp_ns as pickup_at, trip_id
+            from main.stg_trips order by fare_amount
+            """
+        )
 
 
 def test_checksum_ignores_types_and_order(clean_build: CleanBuild, tmp_path: Path) -> None:
     """A correct fix may change a column's type or place, and must not fail for it."""
     db_path = tmp_path / clean_build.db_path.name
     shutil.copy(clean_build.db_path, db_path)
-    before = mart_metrics(db_path)
+    before = all_metrics(db_path)
     assert ("dim_zones", "checksum", None) in before
+    assert {day for model, name, day in before if (model, name) == ("stg_trips", "checksum")} == {
+        *warehouse.BATCH_DAYS
+    }
 
     change_types_and_order(db_path)
 
-    assert mart_metrics(db_path) == before
+    assert all_metrics(db_path) == before
+
+
+@pytest.mark.parametrize("damage", ["changed", "null"])
+@pytest.mark.parametrize("column", STG_TRIPS_COLUMNS)
+def test_metrics_see_every_trip_column(
+    clean_build: CleanBuild, tmp_path: Path, column: str, damage: str
+) -> None:
+    """No mart uses dropoff_zone_id or dropoff_at, so only this checksum shows them."""
+    db_path = Path(shutil.copy(clean_build.db_path, tmp_path))
+    kinds = {name: kind for name, kind, *_ in rows(db_path, "describe main.stg_trips")}
+    assert tuple(kinds) == STG_TRIPS_COLUMNS, "a new column has to be in the checksum too"
+    before = all_metrics(db_path)
+    one = {"VARCHAR": "|| '?'", "TIMESTAMP": "+ interval 1 second"}.get(kinds[column], "+ 1")
+    value = "null" if damage == "null" else f"{column} {one}"
+
+    with duckdb.connect(str(db_path)) as con:
+        con.execute(
+            f"update main.stg_trips set {column} = {value} "
+            "where rowid = (select max(rowid) from main.stg_trips)"
+        )
+
+    changed = {key[:2] for key, _ in before.items() ^ all_metrics(db_path).items()}
+    assert ("stg_trips", "checksum") in changed
+
+
+@pytest.mark.parametrize("model", MODELS)
+def test_metrics_see_an_extra_column(clean_build: CleanBuild, tmp_path: Path, model: str) -> None:
+    db_path = Path(shutil.copy(clean_build.db_path, tmp_path))
+    before = all_metrics(db_path)
+
+    with duckdb.connect(str(db_path)) as con:
+        con.execute(f"alter table main.{model} add column extra integer")
+
+    after = all_metrics(db_path)
+    key = (model, "column_count", None)
+    assert {name for name, _ in before.items() ^ after.items()} == {key}
+    assert after[key] == before[key] + 1
 
 
 NULLS = "null, null, null, null, null, null, null"
@@ -425,8 +512,9 @@ def test_empty_marts_can_be_measured(clean_build: CleanBuild, tmp_path: Path) ->
 
     metrics = mart_metrics(db_path)
 
-    for model in ("fct_daily_revenue", "fct_zone_demand"):
+    for model, columns in (("fct_daily_revenue", 8), ("fct_zone_demand", 6)):
         assert {key[1:]: value for key, value in metrics.items() if key[0] == model} == {
+            ("column_count", None): columns,
             ("row_count", None): 0,
             ("date_sum", None): 0,
         }

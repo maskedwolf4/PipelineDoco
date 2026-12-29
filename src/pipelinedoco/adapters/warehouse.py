@@ -228,6 +228,24 @@ def collect_metrics(db_path: Path, run_id: str) -> list[Metric]:
                    count(*) filter (pickup_hour = hour) / count(*)
             from main.stg_trips cross join range(24) hours(hour)
             group by pickup_date, hour
+            union all
+            -- No mart uses the dropoff columns, so no other number shows a change in them.
+            select 'stg_trips', 'checksum', pickup_date::date,
+                   sum(hash(trip_id::varchar, pickup_at::timestamp, dropoff_at::timestamp,
+                            pickup_date::timestamp, pickup_hour::bigint, pickup_zone_id::varchar,
+                            dropoff_zone_id::varchar, payment_type::bigint,
+                            trip_distance::decimal(10, 2), fare_amount::decimal(12, 2),
+                            tip_amount::decimal(12, 2), tolls_amount::decimal(12, 2),
+                            total_amount::decimal(12, 2)) % 1000000007)
+            from main.stg_trips
+            group by pickup_date::date
+            union all
+            select table_name, 'column_count', null, count(*)
+            from duckdb_columns()
+            where schema_name = 'main'
+              and table_name in ('stg_trips', 'stg_zones', 'int_trips_enriched',
+                                 'dim_zones', 'fct_daily_revenue', 'fct_zone_demand')
+            group by table_name
             """
         ).fetchall()
         # The source can rename this column or send text, and the models can still be right.
