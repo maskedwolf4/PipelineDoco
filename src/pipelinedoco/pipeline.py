@@ -33,6 +33,7 @@ def run_once(
     db_path = home / "warehouse.duckdb"
 
     baseline = postgres.last_healthy_snapshots(target)
+    history = postgres.last_healthy_metrics(target)
     snapshots = warehouse.landing_schemas(run_id)
     failures = warehouse.load_landing(db_path)
     if not failures:
@@ -47,7 +48,7 @@ def run_once(
         git_sha=_git_sha(),
     )
     out = RunOutput(run=run, snapshots=snapshots, metrics=metrics, failures=failures)
-    incident = detector.detect(out, baseline)
+    incident = detector.detect(out, baseline, history)
     status = RunStatus.INCIDENT if incident else RunStatus.HEALTHY
     run = run.model_copy(update={"status": status})
     postgres.save_run(out.model_copy(update={"run": run}), incident if record_incident else None)

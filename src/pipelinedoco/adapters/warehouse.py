@@ -216,6 +216,10 @@ def collect_metrics(db_path: Path, run_id: str) -> list[Metric]:
                 from main.dim_zones
             ) unpivot (value for metric in (row_count, date_sum))
             union all
+            select 'stg_zones', unnest(['row_count', 'distinct_zone_id']), null,
+                   unnest([count(*), count(distinct zone_id)])
+            from main.stg_zones
+            union all
             select 'stg_trips', 'median_fare', pickup_date, median(fare_amount)
             from main.stg_trips
             group by pickup_date
