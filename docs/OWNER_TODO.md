@@ -50,8 +50,8 @@ Only you can do these. The lead adds to this list as work goes on. Results so fa
 ## Review and decide
 
 - **Review the knowledge base drafts.** All were written by a coding agent that did not see the fault list, and are marked
-  "Draft, needs owner review". Delete that line in each file that you have checked. A changed file needs `uv run doco kb load`, and it
-  makes the evaluation report outdated, so review them **before** the full evaluation if you want changes to count.
+  "Draft, needs owner review". In each file that you have checked, replace that line with "Reviewed by the owner". A changed file needs
+  `uv run doco kb load`, and it makes the evaluation report outdated, so review them **before** the full evaluation if you want changes to count.
   - `knowledge/runbooks/` (12 files). Look hardest at the "Ask the owner when" sections: they set when the agent should stop.
   - `knowledge/incidents/` (10 invented examples).
   - `evals/retrieval_questions.toml` (50 questions). About 12 of them share many words with their answer, which makes them easy.

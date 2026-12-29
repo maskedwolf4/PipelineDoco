@@ -537,3 +537,44 @@ Added by the lead for 1b:
 - **`delete-test`:** exactly 6 patches, no reset and no dbt.
 - **`wrong-total`:** exactly 3 patches in the brief's order, after one reset. An unhealthy reset exits with 1 before any patch. Patch 3 must leave trips and fares equal and change only the tolls.
 - **`reason`:** when a patch fails at another stage, it contains the sandbox's error text.
+
+### CASE 2b, fixed by its tests
+
+1. **`adapters/qdrant.py`:**
+   - `client()` returns the `QdrantClient`.
+   - `embed(texts, *, query=False)` returns one `(dense list, SparseVector)` for each text.
+   - Call both through the module, and do not hardcode 384 dimensions.
+2. **`knowledge`:**
+   - A hit has `source`, `document`, `title`, `url` and `text`.
+   - Read `warehouse.REPO` when called, not at import.
+   - The words postgres, psycopg, faults, doco_home, `.doco` and jsonl may not appear in its code or in `adapters/qdrant.py`.
+3. **Downloads:**
+   - Use `urllib.request.urlopen` with a timeout and check `Content-Length`.
+   - Only `load` downloads, and never the same pinned file twice.
+   - The cache must depend on the URL. The writer's files in `data/knowledge/` have no commit in their path, so do not trust them after a pin changes.
+4. **Chunks:**
+   - A runbook gives one per section, an incident one, a Spark error one.
+   - The draft line and front matter are not chunks.
+   - `#` inside a code block is not a heading.
+   - A dbt section above 1,500 characters is split between paragraphs.
+5. **Search errors:**
+   - Check that the collection exists before embedding.
+   - Not loaded or changed files: an error that contains `kb load`. Unreachable: an error that contains `Qdrant`. Both must be a `ValueError`, `RuntimeError` or `OSError`.
+   - No match is `[]`, and the tool then returns a short text.
+6. **`load` and `stats`:** `load()` returns source -> chunks and leaves other collections alone. `stats()` counts what is stored in Qdrant.
+7. **`kb` commands:**
+   - `kb stats --json` prints `{"sources": …}`.
+   - `kb eval` is refused for an unknown source and document pair, or for no questions.
+   - `draft` is true while the first line of the questions file says so.
+8. **Tool text:** `source | title | url`, a line break, then the text. At most 480 characters for each hit, header included.
+9. **`gather`:**
+   - Call `knowledge.search(query)` through the module, with the kind and the first 500 characters of the error.
+   - All evidence together stays at or below 9,500 characters. When space is short, the documents are cut before the error, schema diff and SQL, but some of them always stays. In my version they get what is left, and at least 1,000 characters.
+10. **Eval with `rag`:**
+    - Test the search before the reset and before every case. At the start, any failure is a `ValueError` containing "knowledge base" and the cause.
+    - **My addition:** if a case has an incident but no `search_knowledge` evidence, return `Incomplete` with "knowledge base" in the reason and do not save the case. Otherwise a search that fails inside a case would count as a RAG result.
+
+Added by the lead for 2b:
+
+- The first line of a runbook, an incident or the questions file is `Draft, needs owner review` or `Reviewed by the owner`. Neither is part of a chunk.
+- A load that was killed half-way must not look loaded: a search also compares the number of stored points with the number of chunks.

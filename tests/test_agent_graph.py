@@ -43,6 +43,7 @@ START = {
     "incident_id": INCIDENT_ID,
     "pr_mode": "local",
     "force_bad_patch": False,
+    "rag": False,
     "retry_waits": [10, 20],
 }
 MODELS = "pipeline/models"

@@ -31,6 +31,7 @@ TOOLS = {
     "get_model_sql",
     "get_recent_metrics",
     "run_readonly_sql",
+    "search_knowledge",  # its answers are tested in test_knowledge.py
 }
 MAX_CHARACTERS = 8000
 MODELS = "pipeline/models"
@@ -130,7 +131,7 @@ def test_tool_list_is_exact() -> None:
         assert "incident_id" in tool.input_schema["required"]
 
 
-@pytest.mark.parametrize("tool", sorted(TOOLS))
+@pytest.mark.parametrize("tool", sorted(CALLS))
 def test_secrets_are_masked_in_every_tool(store: Store, tool: str) -> None:
     args, expected = CALLS[tool]
 
@@ -141,7 +142,7 @@ def test_secrets_are_masked_in_every_tool(store: Store, tool: str) -> None:
     assert FAKE_SECRET not in text
 
 
-@pytest.mark.parametrize("tool", sorted(TOOLS))
+@pytest.mark.parametrize("tool", sorted(CALLS))
 def test_tools_never_return_fault_details(
     store: Store, monkeypatch: pytest.MonkeyPatch, tool: str
 ) -> None:
@@ -446,7 +447,8 @@ def test_cli_starts_without_the_agent_libraries() -> None:
 import sys
 from pipelinedoco.entrypoints.cli import app
 names = {c.name or c.callback.__name__.replace("_", "-") for c in app.registered_commands}
-heavy = {"mcp", "groq", "langgraph", "langfuse", "boto3"} & sys.modules.keys()
+heavy = {"mcp", "groq", "langgraph", "langfuse", "boto3", "qdrant_client", "fastembed"}
+heavy &= sys.modules.keys()
 print("mcp-check" in names, sorted(heavy))
 """
     done = subprocess.run(

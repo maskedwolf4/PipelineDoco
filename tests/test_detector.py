@@ -408,6 +408,19 @@ def test_missing_raw_total_is_skipped() -> None:
     assert "trip_count" in difference
 
 
+def test_total_that_is_no_number_is_a_difference() -> None:
+    """A mart with one NaN adds up to NaN, and every comparison with NaN is false."""
+    from pipelinedoco.core.metrics import total_differences
+
+    month = clean_month()
+    month[MART_FARES][DAYS[4]] = float("nan")
+
+    [difference] = total_differences(as_metrics(month))
+
+    assert "fare_total" in difference
+    assert drift(month).failed_node == "fct_daily_revenue"
+
+
 def test_empty_history_still_checks_totals() -> None:
     month = clean_month()
     month[MEDIAN_FARE][DAYS[9]] *= 100
