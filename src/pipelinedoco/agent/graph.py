@@ -93,6 +93,15 @@ def triage(failure_kind: str, failed_node: str) -> Route:
     return "escalate"
 
 
+def _column_is_gone(schema_diff: str) -> bool:
+    """Whether a source lost a column and got no new one. False when the diff cannot be read."""
+    try:
+        diffs = prompts.SCHEMA_DIFF.validate_json(schema_diff)
+    except ValueError:
+        return False
+    return any(diff.removed and not diff.added for diff in diffs.values())
+
+
 def _field(record: str, name: str) -> str:
     # The first match: the record is sorted by length, so the error text comes after the short
     # fields, and it can contain lines that look like them.
@@ -145,10 +154,16 @@ def gather(state: State) -> State:
         # The error of a failed test can be a bare count. Its name says what was tested.
         error = results.get("get_run_log", "")[:500]
         call(SEARCH, query=f"{kind} in {node[:MAX_NODE_CHARACTERS]}\n{error}")
-    return {
-        "evidence": _numbered(list(results.items())),
-        "route": triage(kind, node),
-    }
+    route = triage(kind, node)
+    # Nothing can take the place of what is gone, so a patch could only make values up. This also
+    # stops a repair when the lost column was unused: one escalation too many is the safe side.
+    if (
+        route == "fix"
+        and kind == FailureKind.MODEL_ERROR
+        and _column_is_gone(results.get("get_schema_diff", ""))
+    ):
+        route = "escalate"
+    return {"evidence": _numbered(list(results.items())), "route": route}
 
 
 def _after_gather(state: State) -> str:

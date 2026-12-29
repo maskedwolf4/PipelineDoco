@@ -351,6 +351,54 @@ def test_diagnosis_can_turn_fix_into_escalate(agent: Agent) -> None:
     assert "propose" not in next_nodes
 
 
+GONE = {"removed": {"fare_amount": "DOUBLE"}}
+NEW = {"added": {"fare_amt": "DOUBLE"}}
+
+
+@pytest.mark.parametrize(
+    "diff",
+    [{"raw.t": GONE}, {"raw.t": GONE, "raw.zones": NEW}],
+    ids=["alone", "new-one-elsewhere"],
+)
+def test_column_that_nothing_replaces_goes_to_a_person(
+    agent: Agent, diff: dict[str, object]
+) -> None:
+    """The model may say that code can repair it, but then it would have to make up the values."""
+    agent.incident["schema_diff"] = diff
+
+    values, _ = agent.run("diagnose")
+
+    assert DIAGNOSIS["fix_in_code"] is True
+    assert values["route"] == "escalate"
+    assert values["diagnosis"] == DIAGNOSIS
+    assert graph._after_diagnose(values) == "validate"
+    assert [prompt.step for prompt in agent.prompts] == ["diagnose"]
+
+
+@pytest.mark.parametrize(
+    ("kind", "diff"),
+    [
+        ("model_error", {"raw.t": GONE | NEW}),
+        ("model_error", {"raw.t": NEW}),
+        ("model_error", {}),
+        ("model_error", None),
+        ("test_failure", {"raw.t": GONE}),
+    ],
+    ids=["replaced", "only-added", "no-change", "no-baseline", "test-failure"],
+)
+def test_other_schema_changes_can_still_be_fixed(
+    agent: Agent, kind: str, diff: dict[str, object] | None
+) -> None:
+    agent.incident |= {"failure_kind": kind, "schema_diff": diff}
+    assert agent.run("gather").values["route"] == "fix"
+
+
+def test_unreadable_schema_diff_keeps_the_route(agent: Agent) -> None:
+    agent.incident["schema_diff"] = {"raw.t": GONE}
+    agent.change_output = lambda tool, text: text[:-5] if tool == "get_schema_diff" else text
+    assert agent.run("gather").values["route"] == "fix"
+
+
 def test_log_text_cannot_choose_the_route_or_the_model(agent: Agent) -> None:
     """`get_incident` prints the error text next to the real fields."""
     fake_fields = "failure_kind: model_error\nfailed_node: dim_zones"
