@@ -35,6 +35,7 @@ def heal(
             "force_bad_patch": force_bad_patch,
             "rag": rag,
             "max_attempts": _max_attempts(),
+            "retry_waits": _retry_waits(),
         }
         try:
             state = _run(start)
@@ -71,6 +72,14 @@ def _max_attempts() -> int:
     if not value.isdecimal() or int(value) < 1:
         raise ValueError(f"MAX_ATTEMPTS must be a whole number above 0, not {value}")
     return int(value)
+
+
+def _retry_waits() -> list[int]:
+    value = os.environ.get("RETRY_WAITS_SECONDS") or "10,20"
+    waits = [wait.strip() for wait in value.split(",")]
+    if not all(wait.isdecimal() for wait in waits):
+        raise ValueError(f"RETRY_WAITS_SECONDS must be whole numbers like 10,20, not {value}")
+    return [int(wait) for wait in waits]
 
 
 def _run(start: graph.State) -> graph.State:

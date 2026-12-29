@@ -56,5 +56,7 @@ Only you can do these. The lead adds to this list as work goes on. Results so fa
   - D27, D29 and D32: what the automatic checks cannot catch. When you review a pull request, look for results written in as numbers,
     conditions on a date or on chance, new or retyped columns, and text that does not belong there. Also look at the source column
     names that are listed: whoever names a source column can speak to the step that writes the patch.
+  - `ARCHITECTURE.md` section 3 says that a failed retry "is fixed only if the cause is clearly in the code". It is built more
+    strictly: a failed retry always escalates. Correct the sentence, or say that you want the other behaviour.
   - D28: a healing that stopped because of a bad key or the budget is final for that incident.
 - **Sign off phases 1 and 2** in `docs/PROGRESS.md`, then merge `phase-1` and `phase-2` into `main` yourself. Nothing has been pushed.

@@ -1,4 +1,5 @@
 """The healing graph: gather evidence, diagnose, propose a patch, test it, then open or escalate.
+A failure that can go away by itself is run again before the diagnosis.
 
 Every node may run again after a crash, so repeating one must do no harm.
 """
@@ -6,6 +7,7 @@ Every node may run again after a crash, so repeating one must do no harm.
 import difflib
 import io
 import re
+import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager, suppress
 from pathlib import PurePath
@@ -19,7 +21,7 @@ from langgraph.graph.state import CompiledStateGraph
 from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import BaseModel, ConfigDict
 
-from pipelinedoco import sandbox
+from pipelinedoco import pipeline, sandbox
 from pipelinedoco.adapters import git, github, postgres
 from pipelinedoco.adapters.llm import client, tracing
 from pipelinedoco.agent import prompts
@@ -37,10 +39,10 @@ from pipelinedoco.core.contracts import (
 from pipelinedoco.core.policies.text import mask
 from pipelinedoco.mcp_server import server
 
-MAX_EVIDENCE_CHARACTERS = 10_000  # all results together, so that the prompt fits the account limit
+MAX_EVIDENCE_CHARACTERS = 9_500  # all results together, so that the prompt fits the account limit
 BAD_SQL = "select 1 as forced_bad_patch"  # the policy accepts it, the build does not
 
-Route = Literal["fix", "escalate"]
+Route = Literal["fix", "retry", "escalate"]
 
 
 class State(TypedDict, total=False):
@@ -52,6 +54,7 @@ class State(TypedDict, total=False):
     force_bad_patch: bool
     rag: bool  # whether it may search the knowledge base
     max_attempts: int
+    retry_waits: list[int]  # seconds before each new run
     evidence: list[dict[str, Any]]
     route: Route
     attempt: int
@@ -75,9 +78,16 @@ class ProposedEdits(BaseModel):
     edits: list[FileEdit]
 
 
-def triage(failure_kind: str) -> Route:
-    fixable = failure_kind in (FailureKind.MODEL_ERROR, FailureKind.TEST_FAILURE)
-    return "fix" if fixable else "escalate"
+def triage(failure_kind: str, failed_node: str) -> Route:
+    match failure_kind:
+        case FailureKind.SOURCE_MISSING | FailureKind.INFRASTRUCTURE:
+            return "retry"
+        case FailureKind.MODEL_ERROR | FailureKind.TEST_FAILURE:
+            return "fix"
+        # Only the owner of the source knows whether its new numbers are right (D35).
+        case FailureKind.SILENT_DRIFT if not failed_node.startswith("raw."):
+            return "fix"
+    return "escalate"
 
 
 def _field(record: str, name: str) -> str:
@@ -85,6 +95,20 @@ def _field(record: str, name: str) -> str:
     # fields, and it can contain lines that look like them.
     match = re.search(rf"^{name}: (.*)$", record, re.MULTILINE)
     return match[1] if match else ""
+
+
+def _numbered(results: list[tuple[str, str]]) -> list[dict[str, Any]]:
+    """The evidence from (tool, text) pairs, trimmed so that all of it fits."""
+    # The highest limit that fits, so only the longest results lose text.
+    limit = next(
+        limit
+        for limit in range(MAX_EVIDENCE_CHARACTERS, 0, -1)
+        if sum(min(len(text), limit) for _, text in results) <= MAX_EVIDENCE_CHARACTERS
+    )
+    return [
+        Evidence(id=f"E{number}", tool=tool, content=prompts.trim(text, limit)).model_dump()
+        for number, (tool, text) in enumerate(results, start=1)
+    ]
 
 
 def gather(state: State) -> State:
@@ -106,21 +130,36 @@ def gather(state: State) -> State:
     if model := max((name for name in models if name in node), key=len, default=None):
         call("get_model_sql", model=model)
     call("get_recent_metrics")
-
-    # The highest limit that fits, so only the longest results lose text.
-    limit = next(
-        limit
-        for limit in range(MAX_EVIDENCE_CHARACTERS, 0, -1)
-        if sum(min(len(text), limit) for text in results.values()) <= MAX_EVIDENCE_CHARACTERS
-    )
-    evidence = [
-        Evidence(id=f"E{number}", tool=tool, content=prompts.trim(text, limit))
-        for number, (tool, text) in enumerate(results.items(), start=1)
-    ]
     return {
-        "evidence": [item.model_dump() for item in evidence],
-        "route": triage(_field(record, "failure_kind")),
+        "evidence": _numbered(list(results.items())),
+        "route": triage(_field(record, "failure_kind"), node),
     }
+
+
+def _after_gather(state: State) -> str:
+    return "retry" if state["route"] == "retry" else "diagnose"
+
+
+def retry(state: State) -> State:
+    """Wait and run the pipeline again. If it stays broken, a person has to look at it."""
+    error = ""
+    for wait in state["retry_waits"]:
+        time.sleep(wait)
+        _, incident = pipeline.run_once(record_incident=False)
+        if incident is None:
+            return {
+                "outcome": Outcome.RETRIED_OK.value,
+                "attempt": 0,
+                "validation": ValidationResult(status="not_run").model_dump(),
+            }
+        error = f"{incident.failure_kind} in {incident.failed_node}\n{incident.error_text}"
+    results = [(item.tool, item.content) for item in _evidence(state)]
+    last_error = f"The last of {len(state['retry_waits'])} new runs failed too: {error}"
+    return {"evidence": _numbered([*results, ("retry", _clean(last_error))]), "route": "escalate"}
+
+
+def _after_retry(state: State) -> str:
+    return END if "outcome" in state else "diagnose"
 
 
 def _failed_reply(errors: list[str]) -> State:
@@ -182,8 +221,10 @@ def _edit_error(edit: FileEdit, old_text: str, model_sql: str) -> str | None:
         return "new_text contains a NUL character"
     if edit.new_text.rstrip("\n") == old_text.rstrip("\n"):
         return "new_text is the same as the old text"
-    if model_sql.startswith(f"{edit.path}\n") and old_text not in model_sql:
-        return "it was only shown in part, so new_text would delete the rest"
+    # Of a trimmed text even the path may be gone.
+    expected = f"\n{edit.path}\n" in f"\n{model_sql}" or model_sql.endswith(server.TRIMMED)
+    if expected and f"{edit.path}\n{old_text}" not in model_sql:
+        return "it was at most shown in part, so new_text would delete the rest"
     return None
 
 
@@ -209,7 +250,7 @@ def propose(state: State) -> State:
 
 
 def _model_sql(state: State) -> str:
-    """What the model was shown: the path of the failed model, its SQL and its tests."""
+    """What the model was shown: the failed model, the models before it, and their tests."""
     return next((e.content for e in _evidence(state) if e.tool == "get_model_sql"), "")
 
 
@@ -340,10 +381,11 @@ def build_graph(
     checkpointer: BaseCheckpointSaver[Any],
 ) -> CompiledStateGraph[State, None, State, State]:
     graph = StateGraph(State)
-    for node in (gather, diagnose, propose, validate, open_pr, escalate):
+    for node in (gather, retry, diagnose, propose, validate, open_pr, escalate):
         graph.add_node(node.__name__, _traced(node))  # type: ignore[call-overload]  # a Callable has no parameter names
     graph.add_edge(START, "gather")
-    graph.add_edge("gather", "diagnose")
+    graph.add_conditional_edges("gather", _after_gather, ["retry", "diagnose"])
+    graph.add_conditional_edges("retry", _after_retry, ["diagnose", END])
     graph.add_conditional_edges("diagnose", _after_diagnose, ["propose", "validate"])
     graph.add_edge("propose", "validate")
     graph.add_conditional_edges("validate", _after_validate, ["open_pr", "diagnose", "escalate"])

@@ -88,36 +88,49 @@ def get_schema_diff(incident_id: str) -> str:
     return json.dumps(diff, indent=1, ensure_ascii=False)
 
 
+def _models() -> dict[str, str]:
+    """The path of every model."""
+    return {PurePath(path).stem: path for path in git.model_files() if path.endswith(".sql")}
+
+
+def _reads(path: str) -> list[str]:
+    """The models that a model reads, and its sources as `source.table`."""
+    # By regex and not through dbt, because dbt may not be able to parse a broken project.
+    calls = DEPENDENCY.findall(git.show(path))
+    return sorted({".".join(QUOTED.findall(call)) for call in calls})
+
+
 @_tool
 def get_lineage(incident_id: str) -> str:
     """Every model with the models and sources that it reads."""
-    # By regex and not through dbt, because dbt may not be able to parse a broken project.
-    lines = []
-    for path in git.model_files():
-        if path.endswith(".sql"):
-            calls = DEPENDENCY.findall(git.show(path))
-            parents = sorted({".".join(QUOTED.findall(call)) for call in calls})
-            lines.append(f"{PurePath(path).stem} reads {', '.join(parents) or 'nothing'}")
-    return "\n".join(lines)
+    return "\n".join(
+        f"{name} reads {', '.join(_reads(path)) or 'nothing'}" for name, path in _models().items()
+    )
 
 
 @_tool
 def get_model_sql(incident_id: str, model: str) -> str:
-    """One model's committed SQL, and the schema.yml with its tests."""
-    paths = git.model_files()
-    path = next((p for p in paths if PurePath(p).name == f"{model}.sql"), None)
-    if path is None:
-        names = ", ".join(PurePath(p).stem for p in paths if p.endswith(".sql"))
-        raise ValueError(f"There is no model {model}, choose one of: {names}")
-    tests = str(PurePath(path).with_name("schema.yml"))
-    return "\n\n".join(f"{p}\n{git.show(p)}" for p in (path, tests) if p in paths)
+    """The committed SQL of one model and of all models before it, and each schema.yml."""
+    models = _models()
+    if model not in models:
+        raise ValueError(f"There is no model {model}, choose one of: {', '.join(models)}")
+    names = [model]
+    for name in names:  # it grows on the way
+        names += [read for read in _reads(models[name]) if read in models and read not in names]
+    paths = [models[name] for name in names]
+    tests = dict.fromkeys(str(PurePath(path).with_name("schema.yml")) for path in paths)
+    paths += [path for path in git.model_files() if path in tests]
+    return "\n\n".join(f"{path}\n{git.show(path)}" for path in paths)
 
 
 @_tool
 def get_recent_metrics(incident_id: str) -> str:
-    """Row counts and totals of this run and the ones before it, newest first."""
+    """Row counts and totals of this run and the one before it, newest first."""
     runs: dict[object, list[str]] = {}
-    for row in postgres.recent_metrics(str(_incident(incident_id)["run_id"])):
+    for row in postgres.recent_metrics(str(_incident(incident_id)["run_id"]), runs=2):
+        # 24 numbers for each run. The error text says it when they are what is wrong.
+        if str(row["metric"]).startswith("hour_share_"):
+            continue
         lines = runs.setdefault(row["run_id"], [f"run {row['run_id']}"])
         lines.append(f"{row['model']}.{row['metric']}: {row['total']}")
     return "\n".join(line for lines in runs.values() for line in lines) or "No metrics yet"

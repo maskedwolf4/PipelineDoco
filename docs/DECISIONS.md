@@ -44,6 +44,7 @@ One entry per choice that someone could reasonably question. Interviewers ask ab
 | D36 | Known limit: the last healthy run covers the same days as the broken one, so the sandbox nearly knows the right answer | A low wrong-fix rate is partly built in. Say so next to every published number | Hold back the newest day from the healthy run | Proposed |
 | D37 | `BAAI/bge-small-en-v1.5` for embeddings, on the CPU | Small enough for this machine (67 MB), MIT licence, no request quota | A hosted embedding model | Proposed |
 | D38 | Known limit: an incident holds up to 5 rows of a failed test, and a pull request shows them | The agent needs the values to find the cause. The taxi data is public. For private data, a real pull request would publish those rows on GitHub | Show only the shape of a value, such as `A999` | Proposed |
+| D39 | Known limit: whoever wrote the agent's prompts knew the kinds of faults in the catalog | The prompts hold no fault names, columns, values or examples, only general rules. Real failures of other kinds can still go worse than the dev numbers | Have the prompts written by someone who has not seen the catalog | Proposed |
 
 ## Details
 
