@@ -6,11 +6,24 @@ Only the lead agent updates this file, after every pass, so a new session can co
 
 - **Phase:** 3
 - **Branch:** `phase-3`, created from `main` after the owner merged phases 1 and 2
-- **Wave:** everything is built. Now checks, freeze and the one full evaluation (D34)
-- **Cases in progress and their agents:** dress rehearsal of the eval with a fake model: test-writer
+- **Wave:** PAUSED on 2026-12-29 at 12:25 for the Claude usage limit, which resets at 13:30. All code is written and frozen at b8b4fee
+- **Cases in progress and their agents:** none. The first verification was stopped a few minutes after it started and has no result
 - **Failed tries:** 0
-- **Blocker:** none. P3-8 stays open, because the owner limited the phase to one full evaluation
-- **Next step:** `make check`, P3-1 to P3-6, at most 15 live requests on single cases, verifier, freeze, `make eval-dev` once. Plan: `docs/plans/phase-3.md`
+- **Blocker:** the usage limit until 13:30. P3-8 stays open, because the owner limited the phase to one full evaluation
+- **Next step:** see "Continue after the pause" below
+
+### Continue after the pause
+
+1. **Done on b8b4fee:** `make check` (1,241 tests), 32 live database tests, P3-1 to P3-6, all blocking cases of phase 2 with the live model.
+2. **Was still running at the pause, look at the result or run it again:** all cases of phase 1, and the rehearsal
+   `uv run pytest -q -m live tests/test_eval_live.py` (about 10 minutes, no model calls).
+3. **Not started:** the verification before the full run. It judges P3-1 to P3-6 and says GO or NO GO, without any live model call.
+4. **Then:** fix what it marks as "before the run", and repeat steps 1 and 2 if code changed.
+5. **Then, once:** tell the owner, and run `make eval-dev`. About 35 minutes, 50 to 65 requests of the 100 a day. Nobody edits agent code or
+   `knowledge/` meanwhile. If it stops, the same command goes on where it stopped.
+6. **Then:** commit the report, run P3-7, record the numbers with counts, and say how many escalations came only after a refused patch.
+
+Nothing is half-done: no file has uncommitted work.
 
 ## Phases
 
@@ -49,3 +62,5 @@ One line per finished case: date, case, commit and what was learned.
 - 2026-12-29, eval runner built (e0201a9), no numbers yet. Late files and short locks recover without a model call (74f0eb2).
 - 2026-12-29, runbooks, invented incidents and retrieval questions drafted by a writer who did not see the fault catalog (f95bff4). They wait for the owner's review.
 - 2026-12-29, P3-1 and P3-2: pass. 1,150 chunks from four sources. `hit_at_5` on 50 draft questions: dense 39, keyword 29, hybrid 38 of 50. Hybrid search is not better than dense search here, and nothing was tuned after seeing the scores.
+- 2026-12-29, 34 live trial requests on 12 dev cases before the freeze: all ended correctly, 3 of them only after the sandbox had refused made-up values. Led to the honesty rule in the diagnosis (a319ac3) and the rule for removed columns (b8b4fee).
+- 2026-12-29, eval rehearsal with fake replies: a patch could ruin a column that no mart uses. Every staging column is compared now (b4c0540).
