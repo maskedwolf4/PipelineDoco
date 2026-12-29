@@ -4,13 +4,43 @@ Only the lead agent updates this file, after every pass, so a new session can co
 
 ## Now
 
-- **Phase:** 4. Phase 3 is built but NOT FINAL
-- **Branch:** `phase-4`, created from `phase-3`
-- **Wave:** planning. The owner asked for all code of phase 4 first, and postponed the evaluation
-- **Cases in progress and their agents:** plan for phase 4: planner
+- **Phase:** 3, 4 and 5 together (D43)
+- **Branch:** `phase-4`. Create `phase-5` from it when the phase 4 code is done
+- **Wave:** nothing is started. Plans are ready, and the owner starts the work by typing "continue"
+- **Cases in progress and their agents:** none. Nothing runs in the background, and all work is committed
 - **Failed tries:** 0
-- **Blocker:** none for the code. Live results wait for Groq's limit of 200,000 tokens a day
-- **Next step:** plan phase 4, build it with mock replies, leave live results open, stop and report after phase 4. To finish phase 3: end of `docs/plans/phase-3.md`
+- **Blocker:** none for the code. No live model call before the owner has put in the new Groq key
+- **Next step:** the list below, from the top
+
+### On "continue": what to do, in this order
+
+**A. All code, with `LLM_MODE=mock`**
+
+1. `systemctl --user start docker-desktop`, then `make up`. Do not repeat checks that passed: on the agent code of b8b4fee, `make check`, the live
+   database tests, the rehearsal, P3-1 to P3-6 and all blocking cases of phases 1 and 2 passed on 2026-12-29.
+2. `docs/plans/phase-4.md`: wave 0, then Brief A (clean-ups of phase 3 and two lessons), B with C, D, E with F.
+   Start with the three commands under "Not measured", because they can change the plan. In `.env`, empty `MLFLOW_TRACKING_URI`.
+3. Branch `phase-5`, then `docs/plans/phase-5.md`: waves 0 to 4. Start its large downloads early, in the background.
+4. Section 5 of `docs/plans/phase-4.md`: the checks without a model. Then the code is frozen.
+
+**B. Stop and tell the owner: "All code is done. You can put in the new Groq key now."** Wait for the answer. Then test the key without
+printing it. As far as known, Groq counts its limits for each organization, so a second key of the same account shares the same limit.
+
+**C. Everything that needs the model, once, in the order of section 5 of `docs/plans/phase-4.md`.** The budget for one day is in its section 4:
+about 71 requests and 186,000 of 200,000 tokens. Tell the owner before it starts. If the daily limit stops a run, the same command goes on later.
+
+**D. verifier, then the report:** what is final, what is "built, not final", and every number with its count.
+
+**Rules from the owner for this work**
+
+- Local address only. Never deploy, push, or run `terraform apply` or `destroy`.
+- No long test runs. The selected cases (D44) do not change after a result is seen, and a small set is never called the full result.
+- Keep the to-do list and this file up to date after each step.
+- At 95% of the Claude 5-hour limit: save, commit, write here what is open, and pause.
+
+**What stays open whatever happens:** P3-7 (37 cases) and P3-8 (dev split), so phase 3 stays "built, not final". The 22 saved cases in
+`.doco/saved-eval/` belong to the phase 3 code and are never mixed with new results. The steps at the end of `docs/plans/phase-3.md` finish that run on the branch
+`phase-3`, if the owner ever wants it.
 
 ## Phases
 
@@ -19,8 +49,8 @@ Only the lead agent updates this file, after every pass, so a new session can co
 | 1. A pipeline you can break | Final, code at 8ce1f51 | FINAL, 2026-12-28, lowest score 9 | |
 | 2. An agent that fixes one failure | Final, code at d3caa64 | FINAL, 2026-12-28, lowest score 8 | |
 | 3. RAG, evals and guardrails | Built, NOT FINAL: P3-7 has 22 of 37 cases, P3-8 is open | GO for the full run, 2026-12-29 | |
-| 4. Fine-tuning and MLOps | In progress | | |
-| 5. Ship it | Not started | | |
+| 4. Fine-tuning and MLOps | Planned, nothing built | | |
+| 5. Ship it | Planned, nothing built | | |
 
 ## Eval rounds
 
@@ -54,3 +84,4 @@ One line per finished case: date, case, commit and what was learned.
 - 2026-12-29, on b8b4fee: `make check` (1,241 tests), 32 live database tests, P3-1 to P3-6 and all blocking cases of phases 1 and 2 pass. The rehearsal passes too, after one outdated expectation was corrected (15b33cf).
 - 2026-12-29, verification before the full run: GO. All P3-1 to P3-6 score 8 or 9. The run started at 22:12 and stopped twice, for the limit per minute and the limit per day.
 - 2026-12-29, the owner postponed the rest of the evaluation until after phase 4. So far, dev set only and not a full report: 17 of 20 repair cases correct, no wrong pull request, 3 escalated.
+- 2026-12-29, the owner combined phases 3, 4 and 5: all code first, then one selected evaluation (D43, D44). Plans for phases 4 and 5 written.

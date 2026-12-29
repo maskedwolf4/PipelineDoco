@@ -388,3 +388,5 @@ Basis: agents write about 1,000 tokens in 7 s, so commands, downloads and lookin
 - The default answers to all five open questions stand until the owner says otherwise.
 - `make app` runs in live mode only for the final live cases. While building, everything runs with `LLM_MODE=mock`.
 - The kill in P5-4 may only hit a process that the smoke command has just checked to be a doco worker of this project.
+- From the phase 4 plan: the triage champion lives in `mlruns/`, which git ignores. The API image must contain it, and the worker loads it at its start.
+- One live healing is planned for P5-2, because the whole day shares 200,000 tokens. Section 4 of `docs/plans/phase-4.md` has the budget.

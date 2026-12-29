@@ -6,8 +6,8 @@ Only you can do these. The lead adds to this list as work goes on. Results so fa
 
 1. **LLM access: done for phase 2.** The key works, and the lead set the model and its prices in `.env` (D25).
    - Set a spending limit in Groq's console, as a second line of defence behind the budget in `.env`.
-   - Phase 3 has one full evaluation (D34), which fits into the 100 requests a day of the current plan. Groq's Developer plan is only
-     needed for more runs in a day.
+   - **New Groq key:** put it into `.env` when the lead says that all code is done, not before. The limits (200,000 tokens and 100 requests a day)
+     belong to the organization, so a second key of the same account does not add any.
    - Optional fallback: `LLM_FALLBACK_MODEL`, its two prices and `AWS_REGION`, with AWS credentials that may call Bedrock.
 2. **The `.claude/` folder.** `START_HERE.md` lists `.claude/agents/`, `.claude/skills/phase/` and `.claude/settings.json`,
    but the folder is not in this checkout. File managers hide it, so it was probably missed when copying. Without it there are
@@ -59,7 +59,7 @@ Only you can do these. The lead adds to this list as work goes on. Results so fa
   - `evals/retrieval_questions.toml` (50 questions). About 12 of them share many words with their answer, which makes them easy.
 - **Decisions D16 to D19** in `docs/DECISIONS.md` are `Proposed`. Look hardest at D18: no test checks that taxi zones are unique,
   because the fault catalog defines F06 as silent.
-- **Decisions D20 to D42** are `Proposed` too, apart from D34. Look hardest at these:
+- **Decisions D20 to D42** are `Proposed` too, apart from D34 and D43. Look hardest at these:
   - D21: a patch may only change existing `.sql` models. This is stricter than `ARCHITECTURE.md` section 9.
   - D27, D29 and D32: what the automatic checks cannot catch. When you review a pull request, look for results written in as numbers,
     conditions on a date or on chance, new or retyped columns, and text that does not belong there. Also look at the source column
@@ -70,4 +70,9 @@ Only you can do these. The lead adds to this list as work goes on. Results so fa
   - D36: why the wrong-fix rate looks better here than it would in real life.
   - D28: a healing that stopped because of a bad key or the budget is final for that incident.
 - **Sign off phases 1 and 2** in `docs/PROGRESS.md`. Both are merged into `main` already. Nothing has been pushed.
-- **Finish phase 3** after phase 4, if you want its number: steps at the end of `docs/plans/phase-3.md`.
+- **Phase 3 stays "built, not final"** with the small evaluation (D43). If you ever want the full number: steps at the end of
+  `docs/plans/phase-3.md`.
+- **Accept the five dbt projects** for the training data: section 2 of `docs/plans/phase-4.md` lists them with licence and commit. The lead uses them
+  unless you name others.
+- **Later in phase 4:** read 50 generated examples and check their labels, and write down why the champion won (P4-8).
+- **Look at the open questions** at the end of `docs/plans/phase-4.md` and `docs/plans/phase-5.md`. The defaults are used until you say otherwise.
