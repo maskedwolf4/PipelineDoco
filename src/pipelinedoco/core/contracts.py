@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import date, datetime
 from enum import StrEnum
-from typing import Literal, Protocol
+from typing import Any, Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field
 from pydantic.dataclasses import dataclass
@@ -13,6 +13,9 @@ Target = Literal["duckdb", "databricks"]
 PrMode = Literal["local", "github"]
 LlmMode = Literal["mock", "live"]
 Validation = Literal["passed", "failed", "not_run"]
+Variant = Literal["rag", "no-rag"]
+Action = Literal["fix", "retry", "escalate", "no_action"]
+Split = Literal["dev", "smoke", "holdout"]
 
 
 class Contract(BaseModel):
@@ -69,6 +72,8 @@ class NodeResult(Contract):
     node: str  # dbt node name, "raw.<relation>", "warehouse" or "dbt"
     kind: Literal["model", "test", "load"]
     message: str
+    # The first rows of a failed test. Untrusted text that never decides the failure kind.
+    sample: str = ""
 
 
 class RunOutput(Contract):
@@ -153,6 +158,8 @@ class ValidationResult(Contract):
     errors: list[str] = Field(default_factory=list)  # exact messages, sent back to the agent
     metrics_compared: int = 0  # 0: there was no healthy run to compare with
     base_sha: str | None = None
+    # Mart -> digest of its contents, for the eval. Never shown to the model.
+    tables: dict[str, str] = Field(default_factory=dict)
 
 
 class HealResult(Contract):
@@ -165,3 +172,44 @@ class HealResult(Contract):
     pr_url: str | None  # local mode: path of the description file
     pr_mode: PrMode
     llm_mode: LlmMode  # a mock run is never mistaken for a real one
+
+
+class LlmUsage(Contract):
+    requests: int
+    input_tokens: int
+    output_tokens: int
+    cost_usd: float
+
+
+class CaseResult(Contract):
+    """Everything about one eval case, so that it can be scored and studied again for free."""
+
+    fault: str
+    seed: int
+    details: dict[str, str]
+    visibility: Literal["loud", "silent", "none"]
+    expected_action: Action
+    incident_id: str | None
+    failure_kind: FailureKind | None
+    failed_node: str | None
+    outcome: Outcome | None  # None: no incident was raised
+    tables: dict[str, str]  # mart -> digest after the patch
+    clean_tables: dict[str, str]
+    attempts: list[dict[str, Any]]  # diagnosis, patch, validation and cost of each attempt
+    evidence: list[Evidence]  # with the retrieved documents
+    usage: LlmUsage
+    seconds: float | None
+    finished_at: datetime
+
+
+class EvalReport(Contract):
+    git_sha: str
+    code_id: str  # of the agent code that was measured
+    split: Split
+    variant: Variant
+    model: str
+    settings: dict[str, str]
+    cases: int
+    metrics: dict[str, float | None]
+    counts: dict[str, tuple[int, int]]  # metric -> (hits, out of)
+    results: list[CaseResult]

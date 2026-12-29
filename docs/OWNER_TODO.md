@@ -6,9 +6,8 @@ Only you can do these. The lead adds to this list as work goes on. Results so fa
 
 1. **LLM access: done for phase 2.** The key works, and the lead set the model and its prices in `.env` (D25).
    - Set a spending limit in Groq's console, as a second line of defence behind the budget in `.env`.
-   - **Before phase 3:** the account allows 100 requests a day and 8,000 tokens a minute. One dev eval has 37 cases and needs at least
-     two requests for most of them, and phase 3 runs it with and without RAG. That does not fit in a day, so upgrade to Groq's
-     Developer plan first.
+   - Phase 3 has one full evaluation (D34), which fits into the 100 requests a day of the current plan. Groq's Developer plan is only
+     needed for more runs in a day.
    - Optional fallback: `LLM_FALLBACK_MODEL`, its two prices and `AWS_REGION`, with AWS credentials that may call Bedrock.
 2. **The `.claude/` folder.** `START_HERE.md` lists `.claude/agents/`, `.claude/skills/phase/` and `.claude/settings.json`,
    but the folder is not in this checkout. File managers hide it, so it was probably missed when copying. Without it there are
@@ -34,6 +33,17 @@ Only you can do these. The lead adds to this list as work goes on. Results so fa
   6. **Close it without merging.** The fault exists only in your local test data. On clean data, the merged change would break the pipeline.
 - **After every update of the code,** run `uv run doco reset` once before `doco heal`. An older healthy run lacks new measurements, and
   every honest repair would then be refused.
+- **P3-9.** Write 18 hidden cases yourself in `evals/holdout/cases.toml`, without a coding agent. Use two cases each for F01, F02, F03,
+  F04 and F06, and one each for F05, F07 to F12 and B01. The seeds must be higher than those of the dev cases: 5 and 6 for the faults
+  with two cases, 3 for those with one, and 4 for B01. The format:
+
+  ```toml
+  [[case]]
+  fault = "F01"
+  seed = 5
+  ```
+
+  When phase 3 is built, run `make eval-holdout` and write the result into `docs/PROGRESS.md`.
 - **Optional clean-up.** Every local healing leaves a branch `doco/heal-...` and a description in `.doco/prs/`. Look at one, then delete them:
   `git branch --list 'doco/*' --format='%(refname:short)' | xargs git branch -D`
 
