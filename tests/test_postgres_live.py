@@ -3,16 +3,19 @@
 from __future__ import annotations
 
 import os
+import shutil
 import uuid
 from collections.abc import Iterator
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
+import duckdb
 import psycopg
 import pytest
+from conftest import CleanBuild
 from dotenv import dotenv_values
 
-from pipelinedoco.adapters import postgres
+from pipelinedoco.adapters import dbt, postgres
 from pipelinedoco.core.contracts import (
     Diagnosis,
     FailureKind,
@@ -257,6 +260,43 @@ def test_unrecorded_incident_is_not_saved(doco_home: Path) -> None:
 
     assert recorded is not None
     assert (count("pipeline_runs"), count("incidents")) == (2, 1)
+
+
+def test_silent_run_is_never_the_baseline(
+    doco_home: Path, clean_build: CleanBuild, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from pipelinedoco import pipeline
+
+    factor = 1
+
+    def build(project_dir: Path, db_path: Path, work_dir: Path) -> list[NodeResult]:
+        shutil.copy(clean_build.db_path, db_path)
+        with duckdb.connect(str(db_path)) as con:
+            con.execute(
+                f"update main.stg_trips set fare_amount = fare_amount * {factor} "
+                "where pickup_date = '2024-01-31'"
+            )
+        return []
+
+    monkeypatch.setattr(dbt, "build", build)
+    healthy, no_incident = pipeline.run_once()
+    assert (healthy.status, no_incident) == (RunStatus.HEALTHY, None)
+
+    factor = 100
+    for _ in range(2):  # the second one must not be compared with the first
+        drifted, incident = pipeline.run_once()
+        assert incident is not None
+        assert (drifted.status, incident.failure_kind) == ("incident", "silent_drift")
+        assert {m.run_id for m in postgres.last_healthy_metrics("duckdb")} == {healthy.id}
+        assert {m.run_id for m in postgres.baseline_metrics(drifted.id)} == {healthy.id}
+    with postgres.connect() as con:
+        assert con.execute(
+            "select count(distinct run_id) from run_metrics where run_id != %s", [healthy.id]
+        ).fetchone() == (2,)
+
+    factor = 1
+    again, no_incident = pipeline.run_once()
+    assert (again.status, no_incident) == (RunStatus.HEALTHY, None)
 
 
 def test_recent_metrics_are_totals_per_run() -> None:

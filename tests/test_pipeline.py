@@ -13,7 +13,9 @@ import duckdb
 import pytest
 from conftest import FAKE_SECRET, CleanBuild
 
-from pipelinedoco.adapters import warehouse
+from pipelinedoco import pipeline
+from pipelinedoco.adapters import dbt, postgres, warehouse
+from pipelinedoco.core.contracts import Incident, NodeResult, RunOutput, RunStatus
 
 DAILY_TOTALS = (
     "trip_count",
@@ -213,6 +215,8 @@ def test_metrics_skip_raw_fare_when_column_is_gone(
         *((model, "date_sum") for model in ("fct_daily_revenue", "fct_zone_demand")),
         ("stg_trips", "median_fare"),
         *(("stg_trips", f"hour_share_{hour:02}") for hour in range(24)),
+        ("stg_zones", "row_count"),
+        ("stg_zones", "distinct_zone_id"),
     }
 
     with duckdb.connect(str(db_path)) as con:
@@ -222,6 +226,56 @@ def test_metrics_skip_raw_fare_when_column_is_gone(
     assert {(m.model, m.metric) for m in metrics} == healthy - {raw_fare}
     raw_counts = [m for m in metrics if (m.model, m.metric) == ("raw.trips", "trip_count")]
     assert {m.batch_date: m.value for m in raw_counts} == dict.fromkeys(warehouse.BATCH_DAYS, 24)
+
+
+def test_metrics_count_zone_rows_and_keys(clean_build: CleanBuild, tmp_path: Path) -> None:
+    """Two rows for one zone explain why the join counts its trips twice."""
+    db_path = Path(shutil.copy(clean_build.db_path, tmp_path))
+
+    def zones() -> dict[tuple[str, date | None], float]:
+        return {
+            (m.metric, m.batch_date): m.value
+            for m in warehouse.collect_metrics(db_path, "run-1")
+            if m.model == "stg_zones"
+        }
+
+    assert zones() == {("row_count", None): 5, ("distinct_zone_id", None): 5}
+
+    with duckdb.connect(str(db_path)) as con:
+        con.execute("insert into main.stg_zones from main.stg_zones where zone_id in ('4', '132')")
+
+    assert zones() == {("row_count", None): 7, ("distinct_zone_id", None): 5}
+
+
+def test_run_compares_its_numbers_with_the_last_healthy_run(
+    doco_home: Path, clean_build: CleanBuild, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A run with a silent fault is stored as an incident, so it is never the next baseline."""
+    saved: list[tuple[RunOutput, Incident | None]] = []
+    history = warehouse.collect_metrics(clean_build.db_path, "last-healthy-run")
+
+    def build(project_dir: Path, db_path: Path, work_dir: Path) -> list[NodeResult]:
+        shutil.copy(clean_build.db_path, db_path)
+        with duckdb.connect(str(db_path)) as con:
+            con.execute(
+                "update main.stg_trips set fare_amount = fare_amount * 100 "
+                "where pickup_date = '2024-01-31'"
+            )
+        return []
+
+    monkeypatch.setattr(dbt, "build", build)
+    monkeypatch.setattr(postgres, "last_healthy_snapshots", lambda target: None)
+    monkeypatch.setattr(postgres, "last_healthy_metrics", lambda target: history)
+    monkeypatch.setattr(postgres, "save_run", lambda out, incident: saved.append((out, incident)))
+
+    run, incident = pipeline.run_once()
+
+    assert incident is not None
+    assert (incident.failure_kind, incident.failed_node) == ("silent_drift", "raw.trips")
+    assert run.status == RunStatus.INCIDENT
+    [(out, saved_incident)] = saved
+    assert (out.run, saved_incident) == (run, incident)
+    assert out.metrics, "without its numbers nobody can see what changed"
 
 
 def test_metrics_see_every_mart_column(clean_build: CleanBuild, tmp_path: Path) -> None:

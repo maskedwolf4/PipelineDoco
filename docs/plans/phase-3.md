@@ -457,3 +457,52 @@ Measured in the store: diagnose 3,340 tokens in and 300 out; propose 1,480 and 8
    - `uncommitted` returns plain paths, including staged, deleted and untracked files.
 
 Added by the lead: `first_rows` stops after 10 seconds with the same timer as `readonly_query`, and then returns "".
+
+Added by the lead for 1b:
+
+- `settings` and the resume key also hold `LLM_FALLBACK_MODEL`, so that answers of two models never mix unnoticed.
+- A half-written last line in the `.jsonl` file, after a power cut, is dropped and that case runs again.
+- `--smoke` together with `--split holdout` is an error.
+
+### CASE 1a, fixed by its tests
+
+1. **`tests/test_cli_run.py` must change together with `pipeline.py`** (lead or test-writer). Otherwise 6 of its tests fail. With this edit all 14 passed:
+   - `fake_detect(out, baseline, history: Sequence[Metric] = ())`, plus the two imports
+   - in `recorded`: `replace(monkeypatch, "adapters.postgres", "last_healthy_metrics", lambda target: [])`
+2. **Shape check, found by these tests:**
+   - Take the offset from the 7-day window with the **largest** distance. The first window over the limit is only partly shifted and gives a wrong offset.
+   - Leave out the small extra pickup day that a shift creates. Using only days that have a `raw.trips.trip_count` works.
+   - With fewer than 7 days there is no check.
+3. **Waits:** `faults.WAIT_SECONDS = (8, 20, 12)`, used by F05 and F12 and read when `apply` runs. `details["seconds"]` is `str(wait)`, and F05 also has `details["batch_date"]`.
+4. **F05:** each `apply` needs its own folder under `landing/late/`. With a shared one, an old timer delivers the file of a newer F05 early.
+5. **F05 and F12 processes:** they must outlive the command and must not hold its stdout or stderr.
+6. **Variants:** seeds follow the order in the plan's table.
+   - F04: changed files hold text in both zone columns.
+   - F10 and F11: column types stay the same.
+   - F06: each chosen zone appears exactly twice.
+7. **Texts:**
+   - Totals: both sums.
+   - History: metric, day, the history's median and the actual value.
+   - Shape: `hour_share`, `0.15`, the measured distance and `+5`.
+8. **`total_differences`:** one entry per metric. A raw total without a mart total is a difference.
+
+### CASE 1b, fixed by its tests
+
+1. **Where names live:**
+   - `evaluation`: `load_cases`, `run_eval`, `Incomplete(done, missing, reason)`, with `missing` as `(fault, seed)` pairs.
+   - `evaluation.report`: `AGENT_PATHS`, `score`, `latest`, `compare`, `NotComparable.problems`.
+2. **How to call things:** use the modules (`pipeline.run_once`, `agent.heal`, `postgres.attempts`). Read `warehouse.REPO` when writing or reading reports, not at import.
+3. **Refusing to start is a `ValueError`:** mock mode (names `LLM_MODE`), uncommitted agent code (names the file), an unhealthy reset ("healthy"), or another eval running. For the lock use `fcntl.flock` with `LOCK_NB`. `rag` raises an error containing "knowledge base".
+4. **Agent code changed during a run:** return `Incomplete` with "code" in the reason.
+5. **Before each case:** restore the landing files, delete the old warehouse **and its `.wal`**, then copy the clean one in. Overwriting in place would keep F12's lock.
+6. **Afterwards:** restore `DOCO_HOME`, also after a crash.
+7. **Case order:** `load_cases` returns catalog order. Smoke is F02-2, F03-1, F04-1, F06-1, F07-1.
+8. **Scoring:**
+   - `triage_accuracy` leaves out B01.
+   - `counts` has only the five rates.
+   - Without results every metric is `null`.
+   - Empty tables are never a correct fix.
+9. **Reports:** the newest is chosen by file name, not file time. `settings` holds `MAX_ATTEMPTS`, `RETRY_WAITS_SECONDS` and `EMBEDDING_MODEL`. A report must contain exactly the split's cases, each once.
+10. **`compare`:** also refuses stale reports and uncommitted agent code. Each side prints `{"metrics", "counts"}`, scored again from the saved results.
+11. **When `eval`, `report` or `compare` fails:** exit code 1, and no metric name anywhere in the output.
+12. **`agent.heal`:** stores `rag` in the graph state.

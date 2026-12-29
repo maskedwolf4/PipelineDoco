@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import shutil
 import sys
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import NamedTuple
@@ -17,6 +18,7 @@ from pipelinedoco.adapters import warehouse
 from pipelinedoco.core.contracts import (
     FailureKind,
     Incident,
+    Metric,
     NodeResult,
     RelationDiff,
     RunOutput,
@@ -28,7 +30,9 @@ from pipelinedoco.entrypoints.cli import app, data
 from pipelinedoco.faults import FAULTS
 
 
-def fake_detect(out: RunOutput, baseline: list[SchemaSnapshot] | None) -> Incident | None:
+def fake_detect(
+    out: RunOutput, baseline: list[SchemaSnapshot] | None, history: Sequence[Metric] = ()
+) -> Incident | None:
     if not out.failures:
         return None
     return Incident(
@@ -67,6 +71,7 @@ def recorded(doco_home: Path, clean_build: CleanBuild, monkeypatch: pytest.Monke
         return []
 
     replace(monkeypatch, "adapters.postgres", "last_healthy_snapshots", lambda target: None)
+    replace(monkeypatch, "adapters.postgres", "last_healthy_metrics", lambda target: [])
     replace(
         monkeypatch,
         "adapters.postgres",
