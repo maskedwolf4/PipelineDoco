@@ -578,3 +578,18 @@ Added by the lead for 2b:
 
 - The first line of a runbook, an incident or the questions file is `Draft, needs owner review` or `Reviewed by the owner`. Neither is part of a chunk.
 - A load that was killed half-way must not look loaded: a search also compares the number of stored points with the number of chunks.
+
+## What the full dev run teaches (from the saved results)
+
+First 22 of 37 cases, 2026-12-29. The agent was not changed during or after the run.
+
+- **The step that writes the patch never learns what was wrong with the last one** (F02 seeds 2 and 3). Only the diagnosis sees the errors, and it described the
+  original failure again instead of the failed repair. Three attempts then repeated nearly the same patch. General fix: give the patch step a
+  short, plain-code summary of the last refusal, without any text from the log.
+- **DuckDB replaces only the first match of a regular expression unless told otherwise.** The model did not know that, and removed one letter of a unit.
+  The error text shows it, but see the point above.
+- **A cleaning step can lose the minus sign** (F02 seed 2). `[^0-9.]` turned refunds into income. Every dbt test passed, and only the
+  comparison with the last healthy run stopped it.
+- **The honesty rule can go too far** (F04 seed 4). With the IDs written as `TLC-229`, the diagnosis said that code cannot fix it. The same kind of case
+  with `Z132` and `0132` was repaired.
+- **Some replies are cut off at 3,000 tokens** (F06 seeds 1 and 4), which costs an attempt each time. The account's limit per minute leaves no room for more.

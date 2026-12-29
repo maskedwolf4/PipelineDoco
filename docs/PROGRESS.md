@@ -6,11 +6,11 @@ Only the lead agent updates this file, after every pass, so a new session can co
 
 - **Phase:** 3
 - **Branch:** `phase-3`, created from `main` after the owner merged phases 1 and 2
-- **Wave:** all code is written, and the agent's code is frozen at b8b4fee. Verification before the full run
-- **Cases in progress and their agents:** verifier, GO or NO GO for the full run
+- **Wave:** the one full evaluation is running, with 22 of 37 cases saved. The agent's code is frozen at b8b4fee
+- **Cases in progress and their agents:** none. A background command waits for Groq's daily token limit and goes on by itself at about 03:30 on 2026-12-30
 - **Failed tries:** 0
-- **Blocker:** none. P3-8 stays open, because the owner limited the phase to one full evaluation
-- **Next step:** fix what the verifier marks as "before the run", tell the owner, `make eval-dev` once (35 minutes, nobody edits agent code or `knowledge/`), then P3-7 and the numbers with counts
+- **Blocker:** Groq's limit of 200,000 tokens a day, which refills at about 8,300 an hour. P3-8 stays open, because the owner limited the phase to one full evaluation
+- **Next step:** if the run is not going on, run `make eval-dev` again: it keeps the finished cases. Nobody edits agent code, `evaluation/`, `knowledge/` or `.env` before it is done. Then P3-7, the numbers with counts, the points that the verifier marked "can wait", final verdict
 
 ## Phases
 
@@ -52,3 +52,4 @@ One line per finished case: date, case, commit and what was learned.
 - 2026-12-29, 34 live trial requests on 12 dev cases before the freeze: all ended correctly, 3 of them only after the sandbox had refused made-up values. Led to the honesty rule in the diagnosis (a319ac3) and the rule for removed columns (b8b4fee).
 - 2026-12-29, eval rehearsal with fake replies: a patch could ruin a column that no mart uses. Every staging column is compared now (b4c0540).
 - 2026-12-29, on b8b4fee: `make check` (1,241 tests), 32 live database tests, P3-1 to P3-6 and all blocking cases of phases 1 and 2 pass. The rehearsal passes too, after one outdated expectation was corrected (15b33cf).
+- 2026-12-29, verification before the full run: GO. All P3-1 to P3-6 score 8 or 9. The run started at 22:12 and stopped twice, for the limit per minute and the limit per day.
