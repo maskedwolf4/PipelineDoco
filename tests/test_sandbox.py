@@ -380,13 +380,14 @@ def test_equal_metrics_pass(project: Path, fake_dbt: FakeDbt) -> None:
         metric(1_000_000.0),
         metric(0.0, name="tip_total"),
         metric(7, model="dim_zones", name="checksum", day=None),
-        metric(5, model="raw.trips"),  # the source is allowed to change
+        # The source is allowed to change. Its totals are not: they must equal the marts.
+        metric(5, model="raw.trips", name="median_fare"),
     ]
     found = [
         metric(7, model="dim_zones", name="checksum", day=None),
         metric(0.0000005, name="tip_total"),
         metric(1_000_000.0005),
-        metric(9, model="raw.trips"),
+        metric(9, model="raw.trips", name="median_fare"),
     ]
     assert check(project, fake_dbt, baseline, found) == ("passed", None, [], 3)
 
@@ -395,6 +396,80 @@ def test_no_baseline_passes_and_says_that_nothing_was_compared(
     project: Path, fake_dbt: FakeDbt
 ) -> None:
     assert check(project, fake_dbt, [], [metric(1)]) == ("passed", None, [], 0)
+
+
+# Totals: a patch that loses or changes rows is wrong, whatever the last healthy run says.
+
+
+NEXT = date(2024, 1, 4)
+Pair = tuple[float, float]
+
+
+def totals(model: str, trips: Pair, fares: Pair | None = None) -> list[Metric]:
+    """Two days of the numbers that the source and the mart have in common."""
+    found = [metric(n, model, "trip_count", day) for n, day in zip(trips, (DAY, NEXT), strict=True)]
+    if fares:
+        found += [metric(n, model, day=day) for n, day in zip(fares, (DAY, NEXT), strict=True)]
+    return found
+
+
+SOURCE = totals("raw.trips", (10, 12), (0.3, 60.2))
+
+
+@pytest.mark.parametrize("compared", [False, True], ids=["no-baseline", "equal-baseline"])
+@pytest.mark.parametrize(
+    ("mart", "wrong"),
+    [
+        (totals("fct_daily_revenue", (9, 12), (0.2, 60.2)), ["trip_count", "fare_total"]),
+        (totals("fct_daily_revenue", (9, 12), (0.3, 60.2)), ["trip_count"]),
+        (totals("fct_daily_revenue", (10, 12), (0.3, 60.21)), ["fare_total"]),
+        (totals("fct_daily_revenue", (20, 12), (0.6, 60.2)), ["trip_count", "fare_total"]),
+        ([], ["trip_count", "fare_total"]),
+    ],
+    ids=["dropped", "dropped-free-trip", "one-cent", "doubled", "empty-mart"],
+)
+def test_totals_are_checked_without_a_baseline(
+    project: Path, fake_dbt: FakeDbt, mart: list[Metric], wrong: list[str], compared: bool
+) -> None:
+    """The first run ever has nothing to compare with, and a healthy run can be wrong too."""
+    fake_dbt.tables = DIGESTS
+    fake_dbt.metrics = [*SOURCE, *mart]
+
+    result = sandbox.validate(harmless(project), mart if compared else [])
+
+    assert (result.status, result.stage, result.tables) == ("failed", "metrics", {})
+    assert len(result.errors) == len(wrong)
+    for name in wrong:
+        assert any(name in error for error in result.errors)
+
+
+@pytest.mark.parametrize("compared", [False, True], ids=["no-baseline", "baseline"])
+def test_honest_fix_passes_with_totals(project: Path, fake_dbt: FakeDbt, compared: bool) -> None:
+    """A file holds a few trips of the next day, and adding up floats is never exact."""
+    mart = totals("fct_daily_revenue", (11, 11), (0.3, 0.0))
+    assert 0.1 + 0.2 != 0.3 + 0.0
+    fake_dbt.metrics = [*totals("raw.trips", (10, 12), (0.1, 0.2)), *mart]
+    # The source has changed since then, and it may.
+    baseline = [*totals("raw.trips", (7, 7), (1, 1)), *mart] if compared else []
+
+    result = sandbox.validate(harmless(project), baseline)
+
+    assert (result.status, result.stage, result.errors) == ("passed", None, [])
+    assert result.metrics_compared == (len(mart) if compared else 0)
+
+
+def test_missing_raw_fare_is_skipped(project: Path, fake_dbt: FakeDbt) -> None:
+    """The source renamed the column or sent text, and the patch is the repair for that."""
+    source = totals("raw.trips", (10, 12))
+    good = totals("fct_daily_revenue", (10, 12), (0.3, 60.2))
+    assert check(project, fake_dbt, [], [*source, *good]) == ("passed", None, [], 0)
+
+    # The trips are still there to be counted.
+    dropped = totals("fct_daily_revenue", (9, 12), (0.2, 60.2))
+    status, stage, errors, _ = check(project, fake_dbt, [], [*source, *dropped])
+    assert (status, stage) == ("failed", "metrics")
+    [error] = errors
+    assert "trip_count" in error
 
 
 def test_different_metric_is_named_with_both_values(project: Path, fake_dbt: FakeDbt) -> None:

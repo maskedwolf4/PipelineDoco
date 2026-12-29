@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
 import subprocess
 import sys
 from datetime import UTC, datetime
@@ -12,7 +13,7 @@ from pathlib import Path
 import duckdb
 import psycopg
 import pytest
-from conftest import FAKE_SECRET
+from conftest import FAKE_SECRET, PIPELINE_DIR
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from test_git_adapter import repo, run_git  # noqa: F401 - pytest needs the fixture's name here
@@ -203,6 +204,87 @@ def test_model_sql_comes_from_the_commit(store: Store, repo: Path) -> None:  # n
     assert "description: staged" in text  # the tests and notes in schema.yml
 
 
+def headings(text: str) -> list[str]:
+    return re.findall(rf"^{MODELS}/\S+$", text, re.MULTILINE)
+
+
+def commit_models(repo: Path, models: dict[str, str]) -> None:  # noqa: F811
+    for name, text in models.items():
+        (repo / MODELS / name).write_text(text)
+    run_git(repo, "add", "--all")
+    run_git(repo, "commit", "--quiet", "--message=models")
+
+
+def test_model_sql_shows_every_model_it_reads(store: Store) -> None:
+    """The mistake can be levels above the model that failed."""
+    text = call("get_model_sql", model="fct_revenue")
+
+    expected = [
+        f"{MODELS}/marts/fct_revenue.sql",
+        f"{MODELS}/intermediate/int_trips.sql",
+        f"{MODELS}/staging/stg_trips.sql",
+        f"{MODELS}/staging/schema.yml",
+    ]
+    assert headings(text) == expected
+    for path in expected:
+        assert FILES[path].splitlines()[-1] in text
+    assert headings(call("get_model_sql", model="stg_trips")) == expected[2:]
+
+
+def test_model_sql_shows_each_file_once(store: Store, repo: Path) -> None:  # noqa: F811
+    commit_models(
+        repo,
+        {
+            # Two ways to stg_trips, and two schema.yml files.
+            "marts/fct_revenue.sql": (
+                "select * from {{ ref('int_trips') }} join {{ ref('stg_trips') }} using (id)\n"
+            ),
+            "marts/schema.yml": "models:\n  - name: fct_revenue\n",
+        },
+    )
+
+    found = headings(call("get_model_sql", model="fct_revenue"))
+
+    assert found[0] == f"{MODELS}/marts/fct_revenue.sql"
+    assert sorted(found[1:3]) == [
+        f"{MODELS}/intermediate/int_trips.sql",
+        f"{MODELS}/staging/stg_trips.sql",
+    ]
+    assert sorted(found[3:]) == [f"{MODELS}/marts/schema.yml", f"{MODELS}/staging/schema.yml"]
+
+
+def test_model_sql_of_a_project_that_dbt_cannot_parse(
+    store: Store,
+    repo: Path,  # noqa: F811
+) -> None:
+    """A circle and a missing model are failures to look into, not a reason to hang or stop."""
+    commit_models(
+        repo,
+        {"staging/stg_trips.sql": "select * from {{ ref('fct_revenue') }}, {{ ref('missing') }}\n"},
+    )
+
+    found = headings(call("get_model_sql", model="fct_revenue"))
+
+    assert len(found) == len(set(found)) == 4
+    assert f"{MODELS}/staging/stg_trips.sql" in found
+
+
+def test_model_sql_of_the_real_project_is_short(store: Store, repo: Path) -> None:  # noqa: F811
+    """All evidence shares 10,000 characters, and a file that is cut cannot be repaired."""
+    shutil.rmtree(repo / "pipeline")
+    unwanted = shutil.ignore_patterns("target", "logs", ".*")
+    shutil.copytree(PIPELINE_DIR, repo / "pipeline", ignore=unwanted)
+    run_git(repo, "add", "--all")
+    run_git(repo, "commit", "--quiet", "--message=real")
+
+    text = call("get_model_sql", model="fct_daily_revenue")
+
+    assert f"{MODELS}/staging/stg_zones.sql" in headings(text)
+    for path in headings(text):
+        assert (repo / path).read_text().strip() in text
+    assert len(text) < 4000
+
+
 @pytest.mark.parametrize(
     "model",
     ["missing", "", "schema", "../../canary", "../../../canary.csv", "stg_*", FAKE_SECRET + "x"],
@@ -216,6 +298,33 @@ def test_model_sql_reads_nothing_but_models(store: Store, model: str) -> None:
 def test_metrics_belong_to_the_run_of_the_incident(store: Store) -> None:
     call("get_recent_metrics")
     assert store.metrics_for == ["run-2"]
+
+
+def test_metrics_are_two_runs_without_the_hours(
+    store: Store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """24 shares for each of 5 runs would fill the whole prompt."""
+    hours = [("stg_trips", f"hour_share_{hour:02}") for hour in range(24)]
+    names = [("fct_revenue", "fare_total"), *hours, ("stg_trips", "median_fare")]
+    names += [("stg_zones", "row_count"), ("stg_zones", "distinct_zone_id")]
+
+    def recent_metrics(run_id: str, runs: int = 5) -> list[dict[str, object]]:
+        return [
+            {"run_id": f"run-{number}", "model": model, "metric": name, "total": number + 0.5}
+            for number in range(runs, 0, -1)
+            for model, name in names
+        ]
+
+    monkeypatch.setattr(postgres, "recent_metrics", recent_metrics)
+
+    lines = call("get_recent_metrics").splitlines()
+
+    kept = [f"{model}.{name}" for model, name in names if (model, name) not in hours]
+    assert lines == [
+        line
+        for number in (2, 1)
+        for line in (f"run run-{number}", *(f"{name}: {number + 0.5}" for name in kept))
+    ]
 
 
 def test_readonly_sql_returns_at_most_50_rows(store: Store) -> None:

@@ -42,6 +42,7 @@ from test_agent_graph import (  # noqa: F401 - pytest needs the fixtures' names 
     agent,
     make_long,
     repo,
+    shown_by,
     split,
 )
 from test_checkpoint_live import Killed
@@ -49,6 +50,7 @@ from test_git_adapter import checkout, leftovers, run_git
 from typer.testing import CliRunner
 
 from pipelinedoco import agent as agent_package
+from pipelinedoco import pipeline
 from pipelinedoco.adapters import dbt, git, github, postgres, warehouse
 from pipelinedoco.adapters.llm import client, tracing
 from pipelinedoco.agent import graph
@@ -516,6 +518,236 @@ def test_wrong_max_attempts_is_an_error(
     assert (store.saved, store.results) == ({}, {})
 
 
+# Retries: a file that is late or a lock that goes away needs no repair
+
+
+LATE_FILE = {"failure_kind": "source_missing", "failed_node": "raw.t"}
+LOCKED = {"failure_kind": "infrastructure", "failed_node": "warehouse"}
+SECOND_WAIT = ["sleep 10", "run", "sleep 20", "run"]
+
+
+@pytest.mark.parametrize("broken", [LATE_FILE, LOCKED], ids=["late-file", "locked"])
+def test_retry_recovers_without_a_model_call(
+    healing: Healing, store: Store, broken: dict[str, object]
+) -> None:
+    healing.agent.incident |= broken
+    healing.agent.reruns = [None]
+
+    result = healing.heal()
+
+    assert result == HealResult(
+        incident_id=INCIDENT_ID,
+        outcome=Outcome.RETRIED_OK,
+        validation="not_run",
+        attempts=0,
+        cost_usd=0,
+        confidence=None,
+        pr_url=None,
+        pr_mode="local",
+        llm_mode="live",
+    )
+    assert healing.agent.retries == ["sleep 10", "run"]
+    assert healing.steps() == []
+    assert (store.saved, store.results) == ({}, {INCIDENT_ID: result})
+    assert (healing.builds, healing.opened, healing.branches()) == ([], [], [])
+
+
+def test_second_wait_can_recover(healing: Healing, store: Store) -> None:
+    healing.agent.incident |= LATE_FILE
+    healing.agent.reruns = [{}, None]
+
+    result = healing.heal()
+
+    assert (result.outcome, result.attempts) == (Outcome.RETRIED_OK, 0)
+    assert healing.agent.retries == SECOND_WAIT
+    assert healing.heal() == result, "a finished healing is not repeated"
+    assert healing.agent.retries == SECOND_WAIT
+    assert healing.steps() == []
+
+
+def test_forced_bad_patch_does_not_stop_a_recovery(healing: Healing, store: Store) -> None:
+    healing.agent.incident |= LOCKED
+    healing.agent.reruns = [None]
+    assert healing.heal(force_bad_patch=True).outcome == Outcome.RETRIED_OK
+    assert healing.builds == []
+
+
+def test_failed_retry_is_diagnosed_and_escalated(healing: Healing, store: Store) -> None:
+    """The last error is one more piece of evidence, and the diagnosis can cite it."""
+    healing.agent.incident |= LATE_FILE
+    healing.agent.reruns = [{"error_text": "FIRST error"}, {"error_text": "LAST error"}]
+    diagnosis = DIAGNOSIS | {"evidence_ids": ["E6"]}  # five tools answer, there is no model
+    healing.agent.replies["diagnose"] = diagnosis
+
+    result = healing.heal()
+
+    assert (result.outcome, result.validation) == (Outcome.ESCALATED, "not_run")
+    assert (result.attempts, result.confidence, result.pr_url) == (1, 0.8, None)
+    assert healing.agent.retries == SECOND_WAIT
+    [prompt] = healing.agent.prompts
+    assert prompt.step == "diagnose"
+    [shown] = shown_by(prompt, "retry")
+    assert "LAST error" in shown
+    assert "FIRST error" not in prompt.user
+    [attempt] = store.attempts(INCIDENT_ID)
+    assert attempt["diagnosis"] == diagnosis
+    assert attempt["patch"] is None
+
+
+@pytest.mark.parametrize("forced", [False, True], ids=["plain", "bad-patch"])
+def test_retry_never_proposes_a_patch(healing: Healing, store: Store, forced: bool) -> None:
+    """The file arrives, a model fails on it, and the model is sure that it can repair that."""
+    healing.agent.incident |= LATE_FILE
+    code_failure = {"failure_kind": "model_error", "failed_node": "stg_trips"}
+    healing.agent.reruns = [code_failure, code_failure]
+    healing.agent.replies["diagnose"] = DIAGNOSIS | {"confidence": 1.0, "fix_in_code": True}
+
+    result = healing.heal(force_bad_patch=forced)
+
+    assert healing.agent.retries == SECOND_WAIT
+    assert (result.outcome, result.validation) == (Outcome.ESCALATED, "not_run")
+    assert healing.steps() == ["diagnose"]
+    assert (healing.builds, healing.opened, healing.branches()) == ([], [], [])
+
+
+@pytest.mark.parametrize(
+    ("value", "waits"),
+    [("1,2,3", [1, 2, 3]), ("5", [5]), ("", [10, 20]), (None, [10, 20])],
+    ids=["three", "one", "empty", "unset"],
+)
+def test_retry_waits_come_from_the_environment(
+    healing: Healing,
+    store: Store,
+    monkeypatch: pytest.MonkeyPatch,
+    value: str | None,
+    waits: list[int],
+) -> None:
+    if value is None:
+        monkeypatch.delenv("RETRY_WAITS_SECONDS")
+    else:
+        monkeypatch.setenv("RETRY_WAITS_SECONDS", value)
+    healing.agent.incident |= LATE_FILE
+
+    healing.heal()
+
+    assert healing.agent.retries == [
+        event for seconds in waits for event in (f"sleep {seconds}", "run")
+    ]
+
+
+@pytest.mark.parametrize("value", ["ten", "-5", "10,-5", "10,,20", "10,", "10;20", "nan", "inf"])
+@pytest.mark.parametrize("broken", [{}, LATE_FILE], ids=["code", "late-file"])
+def test_wrong_retry_waits_is_an_error(
+    healing: Healing,
+    store: Store,
+    monkeypatch: pytest.MonkeyPatch,
+    broken: dict[str, object],
+    value: str,
+) -> None:
+    """Also when this incident needs no retry: the next one would only fail later."""
+    healing.agent.incident |= broken
+    monkeypatch.setenv("RETRY_WAITS_SECONDS", value)
+
+    assert_one_line_error(doco_heal(INCIDENT_ID), "RETRY_WAITS_SECONDS")
+
+    assert (healing.agent.calls, healing.agent.retries, healing.steps()) == ([], [], [])
+    assert (store.saved, store.results) == ({}, {})
+    monkeypatch.setenv("RETRY_WAITS_SECONDS", "10")
+    healing.agent.reruns = [None]
+    assert healing.heal().outcome == (Outcome.RETRIED_OK if broken else Outcome.PR_OPENED)
+
+
+def finish_after_a_kill(healing: Healing, store: Store, recovers: bool) -> None:
+    """What was broken before may be healthy now. Whatever it is, there is one result."""
+    healing.agent.reruns = [None] if recovers else []
+
+    result = healing.heal()
+
+    assert store.results == {INCIDENT_ID: result}
+    assert result.validation == "not_run"
+    assert (healing.builds, healing.opened) == ([], [])
+    if recovers:
+        assert (result.outcome, result.attempts) == (Outcome.RETRIED_OK, 0)
+        assert (healing.steps(), store.saved) == ([], {})
+    else:
+        assert (result.outcome, result.attempts) == (Outcome.ESCALATED, 1)
+        [prompt] = healing.agent.prompts
+        assert len(shown_by(prompt, "retry")) == 1
+        assert len(store.attempts(INCIDENT_ID)) == 1
+
+
+@pytest.mark.parametrize("recovers", [True, False], ids=["recovers", "stays-broken"])
+@pytest.mark.parametrize("point", ["wait", "second-wait", "rerun"])
+def test_kill_during_a_retry_still_gives_one_result(
+    healing: Healing, store: Store, monkeypatch: pytest.MonkeyPatch, point: str, recovers: bool
+) -> None:
+    healing.agent.incident |= LATE_FILE
+    if point == "rerun":  # the run is stored, and nobody saw its result
+        kill_once(monkeypatch, pipeline, "run_once", "after")
+    else:
+
+        def killed(seconds: float) -> None:
+            healing.agent.sleep(seconds)
+            if point == "wait" or seconds == 20:
+                raise Killed
+
+        monkeypatch.setattr(graph.time, "sleep", killed)
+    with pytest.raises(Killed):
+        healing.heal()
+    assert (store.results, healing.steps()) == ({}, [])
+    monkeypatch.setattr(graph.time, "sleep", healing.agent.sleep)
+
+    finish_after_a_kill(healing, store, recovers)
+
+
+# The input, the start, gather and retry.
+@pytest.mark.parametrize("number", range(1, 5))
+@pytest.mark.parametrize("recovers", [True, False], ids=["recovers", "stays-broken"])
+def test_retry_killed_at_a_checkpoint_gives_one_result(
+    healing: Healing, store: Store, monkeypatch: pytest.MonkeyPatch, recovers: bool, number: int
+) -> None:
+    healing.agent.incident |= LATE_FILE
+    healing.agent.reruns = [None] if recovers else []
+    heal_killed_at_save(healing, monkeypatch, InMemorySaver, number)
+    assert store.results == {}
+    finish_after_a_kill(healing, store, recovers)
+
+
+# Silent failures
+
+
+@pytest.mark.parametrize("forced", [False, True], ids=["plain", "bad-patch"])
+@pytest.mark.parametrize("node", ["raw.trips", "raw.zones"])
+def test_source_change_is_never_fixed(
+    healing: Healing, store: Store, node: str, forced: bool
+) -> None:
+    """A division by 100 would pass every check, so plain code decides and not the model (D35)."""
+    healing.agent.incident |= {"failure_kind": "silent_drift", "failed_node": node}
+    diagnosis = DIAGNOSIS | {"confidence": 1.0, "fix_in_code": True}
+    healing.agent.replies["diagnose"] = diagnosis
+
+    result = healing.heal(force_bad_patch=forced)
+
+    assert (result.outcome, result.validation) == (Outcome.ESCALATED, "not_run")
+    assert (result.attempts, result.confidence) == (1, 1.0)
+    assert healing.steps() == ["diagnose"]
+    assert (healing.builds, healing.opened, healing.branches()) == ([], [], [])
+    assert healing.agent.retries == [], "waiting does not change what the source sent"
+    assert store.attempts(INCIDENT_ID)[0]["diagnosis"] == diagnosis
+
+
+def test_fanout_may_be_fixed(healing: Healing, store: Store) -> None:
+    """Our own join multiplied the rows. The honest repair is in a model that it reads."""
+    healing.agent.incident |= {"failure_kind": "silent_drift", "failed_node": "stg_trips_daily"}
+
+    result = healing.heal()
+
+    assert (result.outcome, result.validation) == (Outcome.PR_OPENED, "passed")
+    assert healing.steps() == ["diagnose", "propose"]
+    assert git.show(STAGING, BRANCH) == NEW_TEXT == healing.builds[0]["stg_trips"]
+    assert healing.agent.retries == []
+
+
 # Stops
 
 
@@ -821,6 +1053,27 @@ def test_every_node_is_traced(
 
     last = "escalate" if fails else "open_pr"
     assert events == ["gather", "diagnose", "propose", "validate", last, "flush"]
+
+
+@pytest.mark.parametrize("recovers", [True, False], ids=["recovers", "stays-broken"])
+def test_retry_is_traced(
+    healing: Healing, store: Store, monkeypatch: pytest.MonkeyPatch, recovers: bool
+) -> None:
+    names: list[str] = []
+
+    @contextmanager
+    def span(name: str, *args: object, **kwargs: object) -> Iterator[None]:
+        names.append(name)
+        yield
+
+    monkeypatch.setattr(tracing, "span", span)
+    healing.agent.incident |= LATE_FILE
+    healing.agent.reruns = [None] if recovers else []
+
+    healing.heal()
+
+    after = [] if recovers else ["diagnose", "validate", "escalate"]
+    assert names == ["gather", "retry", *after]
 
 
 # doco heal

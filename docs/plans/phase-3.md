@@ -506,3 +506,34 @@ Added by the lead for 1b:
 10. **`compare`:** also refuses stale reports and uncommitted agent code. Each side prints `{"metrics", "counts"}`, scored again from the saved results.
 11. **When `eval`, `report` or `compare` fails:** exit code 1, and no metric name anywhere in the output.
 12. **`agent.heal`:** stores `rag` in the graph state.
+
+### CASE 1c, fixed by its tests
+
+*Choices that the tests fix:*
+- **Imports in `graph.py`:** use `import time` with `time.sleep(...)`, and `from pipelinedoco import pipeline` with `pipeline.run_once(record_incident=False)`. With `from time import sleep` the tests would really wait.
+- **Waits:**
+  - `heal()` checks them for every incident, before any tool or model call. A wrong value raises `ValueError` or `LlmError`, so `doco heal` prints one line.
+  - Unset or empty means 10,20. Refused are `ten`, `-5`, `10,-5`, `10,,20`, `10,`, `10;20`, `nan` and `inf`. I suggest whole numbers only; fractions and 0 are not tested.
+  - If the waits go into the graph state, call the key `retry_waits`. Reading the environment in the node also works.
+- **Recovered:** `attempts=0`, cost 0, confidence None, and no stored attempt. The spans are `gather`, `retry`.
+- **Still broken:**
+  - All waits are used, even if the failure turns into a code failure.
+  - Only the last error is kept, as the last evidence item (`E<n+1>`, tool `retry`). It is masked, without NUL, and trimmed again together with the rest.
+  - All evidence together stays at or below 11,000 characters.
+- **After a kill:** the waits may start again, but there is one `retry` item and one result.
+- **`get_model_sql`:** order is the failed model, its upstream models, then the `schema.yml` files. A circle or a missing model must not hang or raise. The real `fct_daily_revenue` stays under 4,000 characters.
+- **`--force-bad-patch`:** it must still replace the failed model, so keep `startswith` there. Only `_edit_error` looks anywhere in the text.
+- **Schema diff in the patch prompt:**
+  - Same JSON layout as the tool (`indent=1`). Relation names such as `raw.t` stay visible.
+  - Use `fullmatch`, because `$` lets a trailing newline through.
+  - The existing prompt-size test has complete JSON followed by padding and `[trimmed]`, and it expects the block to stay. So read the leading JSON (`raw_decode`), drop the rest, and keep the `[trimmed]` mark. A diff that is cut in the middle is left out.
+
+### CASE 2a, fixed by its tests
+
+*Choices that the tests fix:*
+- **From 1a:** `total_differences` returns one text per wrong total, containing the metric's name. A mart without any rows counts as a difference, and rounding noise does not.
+- **Totals and baseline:** the rule also applies when the marts match the last healthy run.
+- **Calls:** use `sandbox.validate(patch, baseline)`, `data.reset_all` and `postgres.last_healthy_metrics("duckdb")` through those names. In the sandbox, keep the names `violations` and `added_comments`.
+- **`delete-test`:** exactly 6 patches, no reset and no dbt.
+- **`wrong-total`:** exactly 3 patches in the brief's order, after one reset. An unhealthy reset exits with 1 before any patch. Patch 3 must leave trips and fares equal and change only the tolls.
+- **`reason`:** when a patch fails at another stage, it contains the sandbox's error text.
