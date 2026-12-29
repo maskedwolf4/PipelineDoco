@@ -50,6 +50,7 @@ class State(TypedDict, total=False):
     pr_mode: PrMode
     llm_mode: LlmMode
     force_bad_patch: bool
+    rag: bool  # whether it may search the knowledge base
     max_attempts: int
     evidence: list[dict[str, Any]]
     route: Route

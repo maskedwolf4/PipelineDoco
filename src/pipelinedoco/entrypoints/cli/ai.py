@@ -9,7 +9,7 @@ from uuid import uuid4
 import typer
 
 from pipelinedoco.adapters import postgres
-from pipelinedoco.core.contracts import PrMode, ValidationResult
+from pipelinedoco.core.contracts import EvalReport, PrMode, Split, ValidationResult, Variant
 from pipelinedoco.entrypoints.cli import data
 from pipelinedoco.entrypoints.cli.data import JsonOption, _one_line_errors, _show
 from pipelinedoco.faults import FAULTS
@@ -46,6 +46,86 @@ def heal(
             incident = str(newest["id"])
         result = agent.heal(incident, pr_mode=pr_mode, force_bad_patch=force_bad_patch)
     _show(result.model_dump(mode="json"), as_json)
+
+
+def _with_counts(
+    metrics: dict[str, float | None], counts: dict[str, tuple[int, int]]
+) -> dict[str, object]:
+    """For people: 15 of 20 (75%), because a rate alone hides how few cases there are."""
+    shown: dict[str, object] = dict(metrics)
+    for name, (hits, total) in counts.items():
+        shown[name] = f"{hits} of {total}" + (f" ({hits / total:.0%})" if total else "")
+    return shown
+
+
+def _show_eval(saved: EvalReport, as_json: bool) -> None:
+    result = saved.model_dump(mode="json", exclude={"results"})
+    if not as_json:
+        result |= _with_counts(result.pop("metrics"), result.pop("counts"))
+    _show(result, as_json)
+
+
+def evaluate(
+    context: typer.Context,
+    split: Annotated[Split | None, typer.Option(help="Which cases to run.")] = None,
+    smoke: Annotated[bool, typer.Option("--smoke", help="Only 5 of the dev cases.")] = False,
+    no_rag: Annotated[bool, typer.Option("--no-rag", help="Without the knowledge base.")] = False,
+    as_json: JsonOption = False,
+) -> None:
+    """Measure the agent with the live model. Run it again to go on after a stop."""
+    if context.invoked_subcommand:
+        return
+    if split is None:  # no default, because this costs money
+        raise typer.BadParameter("choose which cases to run", param_hint="--split")
+    if smoke and split == "holdout":
+        raise typer.BadParameter("it has only dev cases", param_hint="--smoke")
+    from pipelinedoco import evaluation  # slow to import, and `doco run` must stay fast
+    from pipelinedoco.adapters.llm.client import LlmError
+
+    with _one_line_errors(LlmError, ValueError):
+        done = evaluation.run_eval("smoke" if smoke else split, "no-rag" if no_rag else "rag")
+    if isinstance(done, EvalReport):
+        _show_eval(done, as_json)
+        return
+    _show({"status": "incomplete", **done._asdict()}, as_json)
+    raise typer.Exit(1)
+
+
+def eval_report(
+    latest: Annotated[bool, typer.Option("--latest", help="Show the newest report.")],
+    split: Annotated[Split, typer.Option(help="Which cases it ran.")],
+    variant: Annotated[Variant, typer.Option(help="With or without the knowledge base.")] = "rag",
+    max_stale_commits: Annotated[
+        int, typer.Option(min=0, help="How many commits to the agent's code it may miss.")
+    ] = 0,
+    as_json: JsonOption = False,
+) -> None:
+    """Show a saved report. Fails when it is incomplete or older than the agent's code."""
+    from pipelinedoco.evaluation import report  # slow to import, and `doco run` must stay fast
+
+    with _one_line_errors(ValueError):
+        saved = report.current(split, variant, max_stale_commits)
+    _show_eval(saved, as_json)
+
+
+def eval_compare(
+    a: Annotated[Variant, typer.Option(help="The first variant.")],
+    b: Annotated[Variant, typer.Option(help="The second variant.")],
+    split: Annotated[Split, typer.Option(help="Which cases they ran.")],
+    as_json: JsonOption = False,
+) -> None:
+    """Show two variants side by side. Fails when anything else differs between them."""
+    from pipelinedoco.evaluation import report  # slow to import, and `doco run` must stay fast
+
+    with _one_line_errors(ValueError):
+        try:
+            result = report.compare(a, b, split)
+        except report.NotComparable as exc:
+            _show({"comparable": False, "problems": exc.problems}, as_json)
+            raise typer.Exit(1) from None
+    if not as_json:
+        result |= {side: _with_counts(**result[side]) for side in (a, b)}
+    _show(result, as_json)
 
 
 ORDER = """\
@@ -98,4 +178,9 @@ def register(app: typer.Typer) -> None:
     """Add this area's commands to the doco app."""
     app.command()(mcp_check)
     app.command()(heal)
+    evals = typer.Typer()
+    evals.callback(invoke_without_command=True)(evaluate)
+    evals.command("report")(eval_report)
+    evals.command("compare")(eval_compare)
+    app.add_typer(evals, name="eval")
     data.GUARD_CASES["log-injection"] = _log_injection

@@ -8,11 +8,15 @@ from langchain_core.runnables import RunnableConfig
 from pipelinedoco.adapters import postgres
 from pipelinedoco.adapters.llm import client, tracing
 from pipelinedoco.agent import graph
-from pipelinedoco.core.contracts import HealResult, Outcome, PrMode
+from pipelinedoco.core.contracts import Evidence, HealResult, Outcome, PrMode
 
 
 def heal(
-    incident_id: str, *, pr_mode: PrMode = "local", force_bad_patch: bool = False
+    incident_id: str,
+    *,
+    pr_mode: PrMode = "local",
+    force_bad_patch: bool = False,
+    rag: bool = True,
 ) -> HealResult:
     """Take an incident to a tested pull request or to an escalation.
 
@@ -29,6 +33,7 @@ def heal(
             "pr_mode": pr_mode,
             "llm_mode": client.mode(),
             "force_bad_patch": force_bad_patch,
+            "rag": rag,
             "max_attempts": _max_attempts(),
         }
         try:
@@ -50,6 +55,17 @@ def heal(
         return result
 
 
+def evidence(incident_id: str) -> list[Evidence]:
+    """What the agent was shown about an incident that it has healed."""
+    with graph.checkpointer() as saver:
+        state = graph.build_graph(saver).get_state(_config(incident_id)).values
+    return [Evidence.model_validate(item) for item in state["evidence"]]
+
+
+def _config(incident_id: str) -> RunnableConfig:
+    return {"configurable": {"thread_id": incident_id}}
+
+
 def _max_attempts() -> int:
     value = os.environ.get("MAX_ATTEMPTS") or "3"
     if not value.isdecimal() or int(value) < 1:
@@ -59,7 +75,7 @@ def _max_attempts() -> int:
 
 def _run(start: graph.State) -> graph.State:
     """Run the graph to its end, from the last checkpoint if there is one."""
-    config: RunnableConfig = {"configurable": {"thread_id": start["incident_id"]}}
+    config = _config(start["incident_id"])
     with graph.checkpointer() as saver:
         healing = graph.build_graph(saver)
         saved = healing.get_state(config).values
