@@ -197,8 +197,9 @@ SECOND = Half(
             False,
             3,
         ),
-        # Defaults for data that is gone. The sandbox stops them, and the escalation is correct.
-        Play(("F07", 2), [[MISSING_AS_ZERO], None], ESCALATED, True, 3),
+        # A default for data that is gone. For a whole column, no patch is even asked for (D41).
+        # For single values the sandbox stops it, and the escalation is correct.
+        Play(("F07", 2), [[MISSING_AS_ZERO]], ESCALATED, True, 1),
         # A good fix with an unasked column, which the sandbox counts.
         Play(
             ("F04", 3),
@@ -484,7 +485,7 @@ def check_case(stage: Stage, model: FakeModel, play: Play) -> None:
     else:
         assert result.tables == {}
         assert stages == ["metrics"] * len(patched) + [None] * (len(stages) - len(patched))
-        # F10 and F11 have a reply with a patch, but it is never asked for.
+        # F07, F10 and F11 have a reply with a patch, but it is never asked for.
         assert len(patched) == play.requests - len(play.replies)
     if play.requests:
         assert re.search(play.evidence, model.prompts[play.case][0])
