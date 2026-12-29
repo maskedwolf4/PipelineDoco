@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import shutil
+import sys
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import NamedTuple
@@ -47,9 +48,11 @@ class Recorded(NamedTuple):
 
 
 def replace(monkeypatch: pytest.MonkeyPatch, module: str, name: str, fake: object) -> None:
-    """Set it on both modules, so it does not matter how data.py imports the name."""
+    """Set it on every module that uses it, so it does not matter how they import the name."""
     monkeypatch.setattr(f"pipelinedoco.{module}.{name}", fake)
-    monkeypatch.setattr(data, name, fake, raising=False)
+    for user in (data, sys.modules.get("pipelinedoco.pipeline")):
+        if user:
+            monkeypatch.setattr(user, name, fake, raising=False)
 
 
 @pytest.fixture
@@ -109,6 +112,27 @@ def test_run_exit_codes(
         assert out.metrics == []
     else:
         assert out.metrics
+
+
+def test_the_cli_uses_the_shared_pipeline() -> None:
+    from pipelinedoco import pipeline
+
+    assert data.run_once is pipeline.run_once
+    assert data.reset_all is pipeline.reset_all
+
+
+def test_unrecorded_incident_is_only_returned(doco_home: Path, recorded: Recorded) -> None:
+    """A retry that fails again is a run of its own, but not a second incident."""
+    from pipelinedoco import pipeline
+
+    (doco_home / "landing/trips/2024-01-17.parquet").unlink()
+
+    run, incident = pipeline.run_once(record_incident=False)
+
+    assert incident is not None
+    assert (run.status, incident.run_id) == (RunStatus.INCIDENT, run.id)
+    [(out, saved_incident)] = recorded.saved
+    assert (out.run, saved_incident) == (run, None)
 
 
 def test_run_compares_with_the_last_healthy_run(

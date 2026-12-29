@@ -265,3 +265,116 @@ def test_rename_is_never_reported_as_an_edit(repo: Path) -> None:
     others = {change.path for change in changes if change.status != "M"}
     assert others
     assert others <= {MART, "pipeline/models/marts/renamed.sql"}
+
+
+def commit_file(repo: Path, path: str, text: str) -> str:
+    (repo / path).write_text(text)
+    run_git(repo, "add", "--all")
+    run_git(repo, "commit", "--quiet", f"--message=change {path}")
+    return git.head_sha()
+
+
+def refs(repo: Path) -> set[str]:
+    return set(run_git(repo, "for-each-ref").splitlines())
+
+
+def test_delete_heal_branch_touches_no_other_branch(repo: Path) -> None:
+    incident_id = "0f8fad5b-d9cb-469f-a165-70867728950e"
+    diff = edit_staging(repo)
+    # The branch has a commit that is nowhere else, so git would call it "not fully merged".
+    with git.patched_worktree(diff, git.head_sha(), branch="doco/heal-0f8fad5b") as worktree:
+        run_git(worktree, "commit", "--quiet", "--message=fixed")
+    [healed] = [ref for ref in refs(repo) if ref.endswith("refs/heads/doco/heal-0f8fad5b")]
+    for other in ("doco/heal-0f8fad5b-mine", "doco/heal-0f8fad5", "doco/heal-7c9e6679", "0f8fad5b"):
+        run_git(repo, "branch", other)
+    run_git(repo, "tag", "doco/heal-0f8fad5b")
+    run_git(repo, "update-ref", "refs/remotes/origin/doco/heal-0f8fad5b", "HEAD")
+    before, owner = refs(repo), checkout(repo)
+
+    git.delete_heal_branch(incident_id)
+
+    assert refs(repo) == before - {healed}
+    git.delete_heal_branch(incident_id)  # it is gone already
+    assert refs(repo) == before - {healed}
+    assert checkout(repo) == owner
+
+
+CODE = ["pipeline/models", "pipeline/dbt_project.yml"]
+
+
+def test_code_id_follows_only_the_committed_code(repo: Path) -> None:
+    first = git.code_id(CODE)
+    assert len(first) == 64
+    assert int(first, 16)
+
+    commit_file(repo, "README.md", "new text\n")
+    (repo / MART).write_text("select 'uncommitted'\n")
+    assert git.code_id(CODE) == first
+
+    commit_file(repo, MART, "select 2 as total\n")
+    second = git.code_id(CODE)
+    commit_file(repo, "pipeline/dbt_project.yml", "name: other\n")
+    assert len({first, second, git.code_id(CODE)}) == 3
+
+    commit_file(repo, "pipeline/dbt_project.yml", FILES["pipeline/dbt_project.yml"])
+    commit_file(repo, MART, FILES[MART])
+    assert git.code_id(CODE) == first
+
+
+def test_agent_commit_is_stale(repo: Path) -> None:
+    measured = git.head_sha()
+    assert git.stale_commits(measured, CODE) == 0
+
+    commit_file(repo, MART, "select 2 as total\n")
+    assert git.stale_commits(measured, CODE) == 1
+
+    commit_file(repo, "README.md", "new text\n")
+    commit_file(repo, "pipeline/dbt_project.yml", "name: other\n")
+    assert git.stale_commits(measured, CODE) == 2
+    assert git.stale_commits(git.head_sha(), CODE) == 0
+
+
+def test_docs_commit_is_not_stale(repo: Path) -> None:
+    measured = git.head_sha()
+    commit_file(repo, "README.md", "new text\n")
+
+    assert git.stale_commits(measured, CODE) == 0
+
+
+def test_undone_change_is_not_stale(repo: Path) -> None:
+    measured = git.head_sha()
+    commit_file(repo, MART, "select 2 as total\n")
+    commit_file(repo, MART, FILES[MART])
+
+    assert git.stale_commits(measured, CODE) == 0
+
+
+@pytest.mark.parametrize("sha", ["0" * 40, "not-a-commit", ""], ids=["zeros", "text", "empty"])
+def test_unknown_sha_is_an_error(repo: Path, sha: str) -> None:
+    with pytest.raises(ValueError):
+        git.stale_commits(sha, CODE)
+
+
+def test_commit_outside_the_history_is_an_error(repo: Path) -> None:
+    """Also when its code is the same: nobody can see from here what was measured there."""
+    run_git(repo, "checkout", "--quiet", "-b", "side")
+    aside = commit_file(repo, "README.md", "only on the side\n")
+    run_git(repo, "checkout", "--quiet", "main")
+
+    with pytest.raises(ValueError):
+        git.stale_commits(aside, CODE)
+
+
+def test_uncommitted_lists_every_change_below_the_paths(repo: Path) -> None:
+    assert git.uncommitted(CODE) == []
+    new = "pipeline/models/marts/new modèl.sql"
+    (repo / STAGING).write_text("select 'not staged'\n")
+    (repo / SCHEMA).write_text("staged: []\n")
+    run_git(repo, "add", SCHEMA)
+    (repo / MART).unlink()
+    (repo / new).write_text("select 'not tracked'\n")
+    (repo / "README.md").write_text("outside\n")
+    (repo / "notes.txt").write_text("outside\n")
+
+    assert sorted(git.uncommitted(CODE)) == sorted([STAGING, SCHEMA, MART, new])
+    assert git.uncommitted(["pipeline/dbt_project.yml"]) == []

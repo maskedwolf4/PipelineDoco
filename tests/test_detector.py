@@ -101,6 +101,28 @@ def test_failed_test_gives_test_failure() -> None:
     assert missing_fields(incident.model_dump(mode="json")) == []
 
 
+@pytest.mark.parametrize(
+    "sample",
+    [
+        "connection timed out",
+        "Runtime Error: could not connect to the server",
+        "Z146\nIO Error: Could not set lock on file",
+    ],
+    ids=["timeout", "error-prefix", "second-row"],
+)
+def test_sample_text_cannot_choose_the_kind(sample: str) -> None:
+    """The sample is data from the source, and a retry instead of a fix would hide the problem."""
+    failure = TEST_ERROR.model_copy(update={"sample": sample})
+    second = NodeResult(node="not_null_stg_trips_trip_id", kind="test", message="Got 1 result")
+
+    incident = detected(output(failure, second))
+
+    assert (incident.failure_kind, incident.failed_node) == ("test_failure", TEST_ERROR.node)
+    assert incident.error_text.startswith(TEST_ERROR.message)
+    assert sample in incident.error_text
+    assert f"Also failed: {second.node}" in incident.error_text
+
+
 def test_missing_file_gives_source_missing() -> None:
     message = "Daily file 2024-01-17.parquet has not arrived"
     incident = detected(output(NodeResult(node="raw.trips", kind="load", message=message)))

@@ -77,8 +77,10 @@ class FakeDbt:
         self.builds: list[Build] = []
         self.failures: list[NodeResult] = []
         self.metrics: list[Metric] = []
+        self.tables: dict[str, str] = {}
         self.build_error: Exception | None = None
         self.metrics_error: Exception | None = None
+        self.digests_error: Exception | None = None
 
     def build(self, project_dir: Path, db_path: Path, work_dir: Path) -> list[NodeResult]:
         wal = db_path.with_name(db_path.name + ".wal")
@@ -99,12 +101,20 @@ class FakeDbt:
             raise self.metrics_error
         return self.metrics
 
+    def mart_digests(self, db_path: Path) -> dict[str, str]:
+        assert db_path == self.builds[-1].db_path
+        assert db_path.exists(), "the copy was deleted before its marts were read"
+        if self.digests_error:
+            raise self.digests_error
+        return self.tables
+
 
 @pytest.fixture
 def fake_dbt(monkeypatch: pytest.MonkeyPatch) -> FakeDbt:
     fake = FakeDbt()
     monkeypatch.setattr(dbt, "build", fake.build)
     monkeypatch.setattr(warehouse, "collect_metrics", fake.collect_metrics)
+    monkeypatch.setattr(warehouse, "mart_digests", fake.mart_digests, raising=False)
     return fake
 
 
@@ -134,7 +144,7 @@ def renamed(project: Path, clean_build: CleanBuild) -> list[Metric]:
     return warehouse.collect_metrics(clean_build.db_path, "run-1")
 
 
-def test_good_patch_passes(project: Path, renamed: list[Metric]) -> None:
+def test_good_patch_passes(project: Path, renamed: list[Metric], clean_build: CleanBuild) -> None:
     patch = replace_in(project, STAGING, "t.PULocationID", "t.pickup_location_id")
     before = everything(project)
 
@@ -143,6 +153,7 @@ def test_good_patch_passes(project: Path, renamed: list[Metric]) -> None:
     assert (result.status, result.stage, result.errors) == ("passed", None, [])
     compared = [m for m in renamed if not m.model.startswith("raw.")]
     assert result.metrics_compared == len(compared) > 0
+    assert result.tables == warehouse.mart_digests(clean_build.db_path)
     assert result.base_sha == run_git(project, "rev-parse", "HEAD").strip()
     assert everything(project) == before
 
@@ -194,7 +205,9 @@ def test_build_failure_keeps_the_exact_messages(project: Path, fake_dbt: FakeDbt
     messages = ['Binder Error: "a" not found\nLINE 3: a', "Got 3 results, configured to fail"]
     fake_dbt.failures = [
         NodeResult(node="stg_trips", kind="model", message=messages[0]),
-        NodeResult(node="unique_stg_trips_trip_id", kind="test", message=messages[1]),
+        NodeResult(
+            node="unique_stg_trips_trip_id", kind="test", message=messages[1], sample="row text"
+        ),
     ]
 
     result = sandbox.validate(harmless(project), [metric(1)])
@@ -204,6 +217,35 @@ def test_build_failure_keeps_the_exact_messages(project: Path, fake_dbt: FakeDbt
     for failure in fake_dbt.failures:
         assert failure.node in text
         assert failure.message in text
+    assert "row text" not in text  # the step that writes the patch reads these errors
+
+
+DIGESTS = {"dim_zones": "d1", "fct_daily_revenue": "d2", "fct_zone_demand": "d3"}
+
+
+def test_passed_patch_carries_its_digests(project: Path, fake_dbt: FakeDbt) -> None:
+    fake_dbt.tables = DIGESTS
+    fake_dbt.metrics = [metric(1)]
+
+    result = sandbox.validate(harmless(project), [metric(1)])
+
+    assert (result.status, result.tables) == ("passed", DIGESTS)
+
+
+@pytest.mark.parametrize("stage", ["apply", "policy", "build", "metrics"])
+def test_failed_patch_has_none(project: Path, fake_dbt: FakeDbt, stage: str) -> None:
+    fake_dbt.tables = DIGESTS
+    patch = harmless(project)
+    if stage == "apply":
+        patch = Patch(diff="not a diff\n")
+    if stage == "policy":
+        patch = Patch(diff=make_diff(project, lambda: (project / SCHEMA).unlink()))
+    if stage == "build":
+        fake_dbt.failures = [NodeResult(node="stg_trips", kind="model", message="no")]
+
+    result = sandbox.validate(patch, [metric(1)])  # which nothing matches
+
+    assert (result.status, result.stage, result.tables) == ("failed", stage, {})
 
 
 def write(path: Path, text: str) -> None:
@@ -465,3 +507,13 @@ def test_models_that_cannot_be_measured_are_a_failure_not_a_crash(
 
     assert (status, stage) == ("failed", "metrics")
     assert str(error) in "\n".join(errors)
+
+
+def test_marts_without_a_digest_are_a_failure_not_a_crash(project: Path, fake_dbt: FakeDbt) -> None:
+    """An extra column is not measured, and its values may not fit the digest's number type."""
+    fake_dbt.digests_error = duckdb.ConversionException("Could not cast value nan to DECIMAL(38,6)")
+
+    status, stage, errors, _ = check(project, fake_dbt, [metric(1)], [metric(1)])
+
+    assert (status, stage) == ("failed", "metrics")
+    assert str(fake_dbt.digests_error) in "\n".join(errors)

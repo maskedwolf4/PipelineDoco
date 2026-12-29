@@ -27,7 +27,25 @@ def stand_in_dbt(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, script: str) -
     return command
 
 
-def dbt_result(unique_id: str, status: str, message: str | None) -> dict[str, object]:
+def failing_dbt(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *results: dict[str, object]
+) -> Path:
+    """A stand-in dbt that fails and leaves these results behind."""
+    file = tmp_path / "failing.json"
+    file.write_text(
+        json.dumps({"metadata": {}, "args": {}, "elapsed_time": 1.0, "results": results})
+    )
+    return stand_in_dbt(
+        tmp_path,
+        monkeypatch,
+        f'#!/bin/sh\nmkdir -p "$DBT_TARGET_PATH"\n'
+        f'cp "{file}" "$DBT_TARGET_PATH/run_results.json"\nexit 1\n',
+    )
+
+
+def dbt_result(
+    unique_id: str, status: str, message: str | None, compiled_code: str | None = "select 1"
+) -> dict[str, object]:
     return {
         "status": status,
         "timing": [],
@@ -38,7 +56,7 @@ def dbt_result(unique_id: str, status: str, message: str | None) -> dict[str, ob
         "failures": None,
         "unique_id": unique_id,
         "compiled": True,
-        "compiled_code": "select 1",
+        "compiled_code": compiled_code,
         "relation_name": None,
         "batch_results": None,
     }
@@ -87,27 +105,13 @@ def test_renamed_column_fails_in_stg_trips(doco_home: Path) -> None:
 
 def test_stale_run_results_are_not_read(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """A stand-in dbt command fails normally once, then crashes before it writes any results."""
-    results = tmp_path / "failing.json"
-    results.write_text(
-        json.dumps(
-            {
-                "metadata": {},
-                "args": {},
-                "elapsed_time": 1.0,
-                "results": [
-                    dbt_result("model.pipelinedoco.stg_zones", "success", "OK"),
-                    dbt_result("test.pipelinedoco.unique_id.a1b2", "fail", "Got 3 results"),
-                    dbt_result("model.pipelinedoco.stg_trips", "error", "Binder Error"),
-                    dbt_result("model.pipelinedoco.dim_zones", "skipped", None),
-                ],
-            }
-        )
-    )
-    command = stand_in_dbt(
+    command = failing_dbt(
         tmp_path,
         monkeypatch,
-        f'#!/bin/sh\nmkdir -p "$DBT_TARGET_PATH"\n'
-        f'cp "{results}" "$DBT_TARGET_PATH/run_results.json"\nexit 1\n',
+        dbt_result("model.pipelinedoco.stg_zones", "success", "OK"),
+        dbt_result("test.pipelinedoco.unique_id.a1b2", "fail", "Got 3 results"),
+        dbt_result("model.pipelinedoco.stg_trips", "error", "Binder Error"),
+        dbt_result("model.pipelinedoco.dim_zones", "skipped", None),
     )
     args = (tmp_path, tmp_path / "warehouse.duckdb", tmp_path / "dbt")
 
@@ -122,6 +126,63 @@ def test_stale_run_results_are_not_read(tmp_path: Path, monkeypatch: pytest.Monk
 
     assert (crash.node, crash.kind) == ("dbt", "model")
     assert "Could not find profile" in crash.message
+
+
+def test_failed_test_has_its_first_rows(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A real build: only dbt knows what SQL it made from a generic test."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    project = tmp_path / "project"
+    (project / "models").mkdir(parents=True)
+    shutil.copy(PIPELINE_DIR / "profiles.yml", project)
+    (project / "dbt_project.yml").write_text(
+        "name: tiny\nprofile: pipelinedoco\nflags: {send_anonymous_usage_stats: false}\n"
+        "models: {tiny: {+materialized: table}}\n"
+    )
+    (project / "models/zones.sql").write_text("select '4' as zone_id")
+    (project / "models/trips.sql").write_text(
+        "select unnest(['4', 'Z146', 'Z146']) as pickup_zone_id"
+    )
+    (project / "models/schema.yml").write_text(
+        "models: [{name: trips, columns: [{name: pickup_zone_id, data_tests: [unique, "
+        "{relationships: {arguments: {to: ref('zones'), field: zone_id}}}]}]}]\n"
+    )
+
+    failures = dbt.build(project, tmp_path / "warehouse.duckdb", tmp_path / "dbt")
+
+    assert [f.kind for f in failures] == ["test", "test"]
+    assert not any("Z146" in f.message for f in failures), "dbt shows the value itself"
+    samples = {f.node.split("_")[0]: f.sample for f in failures}
+    assert samples == {"unique": "Z146, 2", "relationships": "Z146\nZ146"}
+
+
+def test_only_failed_tests_have_a_sample(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    canary = tmp_path / "canary.txt"
+    canary.write_text(FAKE_SECRET)
+    db_path = tmp_path / "warehouse.duckdb"
+    duckdb.connect(str(db_path)).close()
+    code = {
+        "test.tiny.shows_a_row.1": "select 'Z146'",
+        "test.tiny.has_no_sql.2": None,
+        "test.tiny.reads_a_file.3": f"select content from read_text('{canary}')",
+        "model.tiny.is_a_model": "select 'Z146'",
+    }
+    failing_dbt(
+        tmp_path,
+        monkeypatch,
+        *(
+            dbt_result(name, "fail" if name.startswith("test.") else "error", "Got 1 result", sql)
+            for name, sql in code.items()
+        ),
+    )
+
+    failures = dbt.build(tmp_path, db_path, tmp_path / "dbt")
+
+    assert {f.node: f.sample for f in failures} == {
+        "shows_a_row": "Z146",
+        "has_no_sql": "",
+        "reads_a_file": "",
+        "is_a_model": "",
+    }
 
 
 def test_dbt_gets_no_secrets(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

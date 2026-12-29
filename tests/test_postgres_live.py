@@ -18,6 +18,7 @@ from pipelinedoco.core.contracts import (
     FailureKind,
     HealResult,
     Incident,
+    LlmUsage,
     Metric,
     NodeResult,
     Outcome,
@@ -224,6 +225,40 @@ def test_baseline_metrics_come_from_the_healthy_run_before() -> None:
     assert postgres.baseline_metrics("run-1") == []
 
 
+def test_last_healthy_metrics_are_from_the_newest_healthy_run() -> None:
+    assert postgres.last_healthy_metrics("duckdb") == []
+    # The newest is saved first, so returning the last run written would be wrong.
+    newest = save_healthy("run-2", 1, {date(2024, 1, 1): 2.5, None: 7})
+    save_healthy("run-1", 0, {date(2024, 1, 1): 1.5})
+    other_target = run_output("run-3", 2, RunStatus.HEALTHY, "fare_amount")
+    databricks = other_target.run.model_copy(update={"target": "databricks"})
+    postgres.save_run(other_target.model_copy(update={"run": databricks}), None)
+    # Wrong numbers without an error: this incident has metrics too.
+    postgres.save_run(run_output("run-4", 3, RunStatus.INCIDENT, "fare_amount"), None)
+
+    assert sorted(postgres.last_healthy_metrics("duckdb"), key=lambda m: m.value) == newest
+    assert postgres.last_healthy_metrics("databricks") == other_target.metrics
+
+
+def test_unrecorded_incident_is_not_saved(doco_home: Path) -> None:
+    from pipelinedoco import pipeline
+
+    # Without this file the load fails, so dbt never starts.
+    (doco_home / "landing/trips/2024-01-17.parquet").unlink()
+
+    run, incident = pipeline.run_once(record_incident=False)
+
+    assert run.status == RunStatus.INCIDENT
+    assert incident is not None
+    assert (count("pipeline_runs"), count("incidents")) == (1, 0)
+    assert postgres.incident(incident.id) is None
+
+    _, recorded = pipeline.run_once()
+
+    assert recorded is not None
+    assert (count("pipeline_runs"), count("incidents")) == (2, 1)
+
+
 def test_recent_metrics_are_totals_per_run() -> None:
     for hour in range(4):
         days = {date(2024, 1, 1): float(hour), date(2024, 1, 2): 10.0}
@@ -261,6 +296,22 @@ def test_llm_spend_per_incident_and_per_utc_day(monkeypatch: pytest.MonkeyPatch)
     assert postgres.llm_spend(first) == pytest.approx((0.07, 0.30))
     assert postgres.llm_spend(second) == pytest.approx((0.08, 0.30))
     assert postgres.llm_spend(None) == pytest.approx((0, 0.30))
+
+
+def test_llm_usage_counts_only_this_incident() -> None:
+    first, second = save_open_incident("run-1"), save_open_incident("run-2")
+    nothing = LlmUsage(requests=0, input_tokens=0, output_tokens=0, cost_usd=0)
+    assert postgres.llm_usage(first) == nothing
+    spend(first, 0.01)
+    spend(first, 0.02)
+    spend(second, 0.04)
+    spend(None, 0.08)
+
+    usage = postgres.llm_usage(first)
+
+    assert (usage.requests, usage.input_tokens, usage.output_tokens) == (2, 200, 40)
+    assert usage.cost_usd == pytest.approx(0.03)
+    assert postgres.llm_usage("no-such-incident") == nothing
 
 
 def test_saving_an_attempt_twice_keeps_one_row() -> None:

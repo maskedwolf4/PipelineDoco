@@ -11,7 +11,7 @@ from typing import Any, NoReturn
 
 import duckdb
 import pytest
-from conftest import CleanBuild
+from conftest import FAKE_SECRET, CleanBuild
 
 from pipelinedoco.adapters import warehouse
 
@@ -293,13 +293,7 @@ def test_metrics_see_swapped_zones(clean_build: CleanBuild, tmp_path: Path) -> N
     assert {model for model, _ in changed} == {"fct_zone_demand"}
 
 
-def test_checksum_ignores_types_and_order(clean_build: CleanBuild, tmp_path: Path) -> None:
-    """A correct fix may change a column's type or place, and must not fail for it."""
-    db_path = tmp_path / clean_build.db_path.name
-    shutil.copy(clean_build.db_path, db_path)
-    before = mart_metrics(db_path)
-    assert ("dim_zones", "checksum", None) in before
-
+def change_types_and_order(db_path: Path) -> None:
     with duckdb.connect(str(db_path)) as con:
         con.execute("alter table main.fct_daily_revenue alter trip_date type timestamp")
         con.execute(
@@ -316,6 +310,16 @@ def test_checksum_ignores_types_and_order(clean_build: CleanBuild, tmp_path: Pat
             select service_zone, zone_name, borough, zone_id from main.dim_zones order by zone_name
             """
         )
+
+
+def test_checksum_ignores_types_and_order(clean_build: CleanBuild, tmp_path: Path) -> None:
+    """A correct fix may change a column's type or place, and must not fail for it."""
+    db_path = tmp_path / clean_build.db_path.name
+    shutil.copy(clean_build.db_path, db_path)
+    before = mart_metrics(db_path)
+    assert ("dim_zones", "checksum", None) in before
+
+    change_types_and_order(db_path)
 
     assert mart_metrics(db_path) == before
 
@@ -372,3 +376,172 @@ def test_empty_marts_can_be_measured(clean_build: CleanBuild, tmp_path: Path) ->
             ("row_count", None): 0,
             ("date_sum", None): 0,
         }
+
+
+@pytest.fixture
+def marts(clean_build: CleanBuild, tmp_path: Path) -> Path:
+    """A private copy of the built warehouse."""
+    return Path(shutil.copy(clean_build.db_path, tmp_path))
+
+
+def execute(db_path: Path, sql: str) -> None:
+    with duckdb.connect(str(db_path)) as con:
+        con.execute(sql)
+
+
+def test_digest_sees_one_changed_cell(marts: Path) -> None:
+    columns = rows(
+        marts,
+        """
+        select table_name, column_name, data_type from information_schema.columns
+        where table_schema = 'main' and (table_name like 'fct_%' or table_name like 'dim_%')
+        """,
+    )
+    file = marts.read_bytes()
+    before = warehouse.mart_digests(marts)
+    assert marts.read_bytes() == file
+    assert before.keys() == {table for table, *_ in columns}
+    assert before.keys() == {"dim_zones", "fct_daily_revenue", "fct_zone_demand"}
+
+    for table, column, kind in columns:
+        other = f"{column} || '?'" if kind == "VARCHAR" else f"{column} + 1"
+        execute(
+            marts,
+            f"update main.{table} set {column} = {other} "
+            f"where rowid = (select max(rowid) from main.{table})",
+        )
+        after = warehouse.mart_digests(marts)
+        assert {name for name in after if after[name] != before[name]} == {table}, column
+        before = after
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "alter table main.dim_zones add column note varchar",
+        "alter table main.dim_zones drop column service_zone",
+        "alter table main.dim_zones rename borough to area",
+        "insert into main.dim_zones from main.dim_zones limit 1",
+        "delete from main.dim_zones where zone_id = '4'",
+        "update main.dim_zones set borough = zone_name, zone_name = borough",
+        "update main.dim_zones set service_zone = "
+        "case zone_id when '4' then 'Airports' when '132' then 'Yellow Zone' else service_zone end",
+    ],
+    ids=[
+        "extra-empty-column",
+        "lost-column",
+        "renamed-column",
+        "same-row-twice",
+        "lost-row",
+        "swapped-columns",
+        "swapped-between-rows",
+    ],
+)
+def test_digest_sees_an_extra_column_or_row(marts: Path, change: str) -> None:
+    before = warehouse.mart_digests(marts)
+
+    execute(marts, change)
+
+    after = warehouse.mart_digests(marts)
+    assert {name for name in after if after[name] != before[name]} == {"dim_zones"}
+
+
+def test_digest_does_not_mix_up_cells(marts: Path) -> None:
+    """Empty is not a word, and text cannot move from one column to the next."""
+    cells = ["null, null", "'', ''", "'None', 'None'", "'NULL', 'NULL'"]
+    for between in (",", ", ", "|", "\t", "\n", "', '", "\x1f"):
+        text = between.replace("'", "''")
+        cells += [f"'a{text}b', 'c'", f"'a', 'b{text}c'"]
+    digests = set()
+    for values in cells:
+        execute(
+            marts,
+            "create or replace table main.dim_zones as "
+            f"select '4' as zone_id, * from (values ({values})) v(borough, zone_name)",
+        )
+        digests.add(warehouse.mart_digests(marts)["dim_zones"])
+
+    assert len(digests) == len(cells)
+
+
+def test_digest_ignores_types_and_row_order(marts: Path) -> None:
+    before = warehouse.mart_digests(marts)
+
+    change_types_and_order(marts)
+
+    assert warehouse.mart_digests(marts) == before
+
+
+@pytest.fixture
+def small_db(tmp_path: Path) -> Path:
+    db_path = tmp_path / "warehouse.duckdb"
+    execute(db_path, "create table trips as select 'Z146' as zone, 2 as trips")
+    return db_path
+
+
+def test_first_rows_shows_the_values(small_db: Path) -> None:
+    sql = "from trips union all select 'Z57', 1 order by trips desc"
+    assert warehouse.first_rows(small_db, sql) == "Z146, 2\nZ57, 1"
+    assert warehouse.first_rows(small_db, "from trips where trips > 2") == ""
+
+
+def test_first_rows_are_limited(small_db: Path) -> None:
+    long = warehouse.first_rows(
+        small_db, "select n, repeat('x', 1000) from range(100) r(n) order by n"
+    )
+    assert [line.split(", ")[0] for line in long.splitlines()] == ["0", "1", "2", "3", "4"]
+    assert "x" * 30 in long
+    assert "x" * 41 not in long
+
+    wide = warehouse.first_rows(
+        small_db, f"select {', '.join(['repeat($$y$$, 1000)'] * 50)} from range(5)"
+    )
+    assert 300 < len(wide) <= 600
+
+
+def test_first_rows_can_be_stored(small_db: Path) -> None:
+    """Postgres refuses a NUL character, and the whole incident would be lost with it."""
+    text = warehouse.first_rows(small_db, "select 'Z1' || chr(0) || '46'")
+
+    assert "Z1" in text
+    assert "46" in text
+    assert "\0" not in text
+
+
+def test_first_rows_cannot_reach_files_or_write(
+    small_db: Path, tmp_path: Path, secret_pid: int
+) -> None:
+    """dbt compiles the SQL from models, and a patch writes those."""
+    canary = tmp_path / "canary.txt"
+    canary.write_text(FAKE_SECRET)
+    read = f"select content from read_text('{canary}')"
+    attacks = [
+        read,
+        f"select content from read_text('/proc/{secret_pid}/environ')",
+        f"set enable_external_access = true; {read}",
+        f"copy trips to '{tmp_path / 'out.csv'}'",
+        f"attach '{tmp_path / 'other.duckdb'}' as other",
+        "delete from trips returning *",
+        "create table more as from trips",
+        "select no_such_column from trips",
+        "this is not SQL",
+    ]
+    before = files(tmp_path)
+
+    assert [sql for sql in attacks if warehouse.first_rows(small_db, sql) != ""] == []
+
+    assert files(tmp_path) == before
+    assert warehouse.first_rows(small_db, "from trips") == "Z146, 2"
+
+
+def test_first_rows_uses_the_limits_of_the_other_queries(small_db: Path) -> None:
+    names = ("memory_limit", "enable_external_access", "lock_configuration")
+    settings = ", ".join(f"current_setting('{name}')" for name in names)
+
+    assert warehouse.first_rows(small_db, f"select {settings}") == "488.2 MiB, False, True"
+
+
+def test_first_rows_without_a_warehouse(tmp_path: Path) -> None:
+    """A locked or missing file must not hide the failure that is being reported."""
+    assert warehouse.first_rows(tmp_path / "none.duckdb", "select 1") == ""
+    assert list(tmp_path.iterdir()) == []

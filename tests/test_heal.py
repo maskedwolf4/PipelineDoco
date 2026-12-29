@@ -199,6 +199,7 @@ def healing(
     monkeypatch.delenv("MAX_ATTEMPTS", raising=False)
     monkeypatch.setattr(dbt, "build", fake.build)
     monkeypatch.setattr(warehouse, "collect_metrics", lambda db_path, run_id: fake.measured)
+    monkeypatch.setattr(warehouse, "mart_digests", lambda db_path: {}, raising=False)
     monkeypatch.setattr(github, "open_pull_request", fake.open_pull_request)
     return fake
 

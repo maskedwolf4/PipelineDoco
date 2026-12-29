@@ -442,3 +442,18 @@ Measured in the store: diagnose 3,340 tokens in and 300 out; propose 1,480 and 8
 - The lead takes the default answer to all five open questions.
 - `src/pipelinedoco/pipeline.py` belongs to the `data-engineer`. `AGENTS.md` stays as it is, because the owner writes it.
 - The owner limited this phase to one full evaluation (2026-12-29). P3-8 stays open.
+
+### CASE 0b, fixed by its tests
+
+2. **data-engineer: choices I made where the brief was open, now fixed by tests**
+   - `first_rows` joins cells with ", " and rows with a newline, without a header: `Z146, 2`.
+   - `first_rows` removes NUL characters. Postgres cannot store them, so one bad row would lose the whole incident.
+   - `first_rows` returns "" for a missing warehouse and does not create the file. It keeps the 512 MB limit, the settings lock and no file access.
+   - Only results with status `fail` get a sample. Models never do, and missing `compiled_code` gives "".
+   - The sandbox must call `warehouse.mart_digests` through the module, while the copy still exists. If it raises a DuckDB error, the result is `failed` at stage `metrics`, not a crash. An added column with NaN could cause that.
+   - Sandbox errors must not contain the sample, because the step that writes the patch reads them (D31).
+   - In `error_text`, dbt's message comes first, and the sample and "Also failed: ..." are both present.
+   - `stale_commits` raises `ValueError` for an unknown, malformed or empty sha, and for a commit on a side branch even when its code is equal.
+   - `uncommitted` returns plain paths, including staged, deleted and untracked files.
+
+Added by the lead: `first_rows` stops after 10 seconds with the same timer as `readonly_query`, and then returns "".
