@@ -12,14 +12,14 @@ def _enabled() -> bool:
     return bool(os.environ.get("LANGFUSE_PUBLIC_KEY") and os.environ.get("LANGFUSE_SECRET_KEY"))
 
 
-def trace_id(incident_id: str) -> str | None:
-    """The incident's trace, or None when tracing is off."""
-    return UUID(incident_id).hex if _enabled() else None
+def trace_id(incident_id: str | None) -> str | None:
+    """The incident's trace, or None without an incident or when tracing is off."""
+    return UUID(incident_id).hex if incident_id and _enabled() else None
 
 
 @contextmanager
 def span(
-    name: str, incident_id: str, as_type: str = "span", input: object = None
+    name: str, incident_id: str | None, as_type: str = "span", input: object = None
 ) -> Iterator[None]:
     """Record the body as one step of the incident's trace."""
     trace = trace_id(incident_id)

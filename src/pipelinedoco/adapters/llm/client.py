@@ -95,6 +95,13 @@ def _model(role: str) -> _Model:
     )
 
 
+def only_model() -> str:
+    """The name of the live model, when a measurement must not mix two of them."""
+    if os.environ.get("LLM_FALLBACK_MODEL"):
+        raise LlmError("A fallback could answer in between: empty LLM_FALLBACK_MODEL for this")
+    return _setting("LLM_PRIMARY_MODEL")
+
+
 @cache
 def _groq_client() -> groq.Groq:
     # The library waits as long as `retry-after` says, up to 60 seconds.
@@ -191,7 +198,12 @@ def _cost(model: _Model, tokens: tuple[int, int]) -> float:
 
 
 def _call(
-    model: _Model, step: str, system: str, user: str, schema: type[BaseModel], incident_id: str
+    model: _Model,
+    step: str,
+    system: str,
+    user: str,
+    schema: type[BaseModel],
+    incident_id: str | None,
 ) -> _Reply:
     """One paid call: refused when its worst case does not fit the budget, recorded otherwise."""
     limits = _amount("MAX_COST_PER_INCIDENT_USD"), _amount("DAILY_LLM_BUDGET_USD")
@@ -243,9 +255,12 @@ def _call(
 
 
 def complete[T: BaseModel](
-    step: str, system: str, user: str, schema: type[T], incident_id: str
+    step: str, system: str, user: str, schema: type[T], incident_id: str | None
 ) -> T:
-    """The model's answer to one step. Mock mode returns a handwritten one and calls nothing."""
+    """The model's answer to one step. Mock mode returns a handwritten one and calls nothing.
+
+    Without an incident, only this one call has to fit the limit per incident.
+    """
     if mode() == "mock":
         saved = Path(__file__).parent / "mock" / f"{step}.json"
         return schema.model_validate(json.loads(saved.read_text())["reply"])

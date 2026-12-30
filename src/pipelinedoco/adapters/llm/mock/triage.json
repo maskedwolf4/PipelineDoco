@@ -1,0 +1,6 @@
+{
+  "source": "handwritten",
+  "reply": {
+    "answers": [{"number": 1, "action": "fix", "confidence": 0}]
+  }
+}
