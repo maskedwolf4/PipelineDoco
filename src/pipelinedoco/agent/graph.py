@@ -64,6 +64,8 @@ class State(TypedDict, total=False):
     diagnosis: dict[str, Any] | None  # of this attempt
     confidence: float  # of the last good diagnosis
     patch: str | None
+    refusal: str  # why the last patch or its reply was refused, in our own words
+    last_patch: str  # the last one that was tested
     validation: dict[str, Any] | None
     costs: list[float]  # USD, one for each finished attempt
     outcome: str
@@ -209,17 +211,29 @@ def _evidence(state: State) -> list[Evidence]:
     return [Evidence.model_validate(item) for item in state["evidence"]]
 
 
+def _refused(state: State) -> State:
+    """What the next patch step may know of the attempt before. Without a diagnosis it had none."""
+    if not state.get("diagnosis") or not state.get("validation"):
+        return {}
+    result = ValidationResult.model_validate(state["validation"])
+    update: State = {"refusal": prompts.refusal(result)}
+    if patch := state.get("patch"):
+        update["last_patch"] = patch
+    return update
+
+
 def diagnose(state: State) -> State:
     """Start an attempt: ask for the cause and check that it cites real evidence."""
     evidence = _evidence(state)
-    attempt = state.get("attempt", 0) + 1
+    # In every update, because the fields that it is made from are replaced.
+    start: State = {"attempt": state.get("attempt", 0) + 1, **_refused(state)}
     last_errors = (state.get("validation") or {}).get("errors", [])
     try:
         diagnosis = client.complete(
             "diagnose", *prompts.diagnose(evidence, last_errors), Diagnosis, state["incident_id"]
         )
     except (client.InvalidReply, client.BudgetExceeded, client.LlmError) as exc:
-        return {"attempt": attempt, "diagnosis": None, **_no_reply(exc)}
+        return {**start, "diagnosis": None, **_no_reply(exc)}
     cited, known = diagnosis.evidence_ids, [item.id for item in evidence]
     # A document knows nothing about this incident, so it proves nothing alone.
     facts = [item.id for item in evidence if item.tool != SEARCH]
@@ -232,9 +246,9 @@ def diagnose(state: State) -> State:
     if not 0 <= diagnosis.confidence <= 1:
         errors.append(f"confidence is {diagnosis.confidence}, it must be from 0 to 1")
     if errors:
-        return {"attempt": attempt, "diagnosis": None, **_failed_reply(errors)}
+        return {**start, "diagnosis": None, **_failed_reply(errors)}
     return {
-        "attempt": attempt,
+        **start,
         # Postgres cannot store a NUL character.
         "diagnosis": diagnosis.model_dump() | {"cause": diagnosis.cause.replace("\0", "")},
         "confidence": diagnosis.confidence,
@@ -295,7 +309,12 @@ def _ask_for_patch(state: State) -> State:
     try:
         proposal = client.complete(
             "propose",
-            *prompts.propose(evidence, diagnosis.cause),
+            *prompts.propose(
+                evidence,
+                diagnosis.cause,
+                state.get("refusal", ""),
+                state.get("last_patch", ""),
+            ),
             ProposedEdits,
             state["incident_id"],
         )

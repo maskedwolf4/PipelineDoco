@@ -1,6 +1,8 @@
 """Which cases a split has, how their results are scored, and which saved reports may be quoted."""
 
+import getpass
 import os
+import re
 import tomllib
 from collections import Counter
 from collections.abc import Callable
@@ -15,7 +17,7 @@ from pipelinedoco.adapters import git, warehouse
 from pipelinedoco.core.contracts import Action, CaseResult, EvalReport, Outcome, Split, Variant
 
 # Everything that can change what the agent does or what it is given. Scoring is left out, because
-# the saved results are scored again whenever a report is read.
+# the saved results are scored again whenever a report is read. Running a case is not scoring.
 AGENT_PATHS = (
     "src/pipelinedoco/agent",
     "src/pipelinedoco/mcp_server",
@@ -25,12 +27,19 @@ AGENT_PATHS = (
     "src/pipelinedoco/faults",
     "src/pipelinedoco/core",
     "src/pipelinedoco/adapters",
+    "src/pipelinedoco/triage",
+    "src/pipelinedoco/evaluation/__init__.py",
     "src/pipelinedoco/pipeline.py",
     "pipeline",
     "knowledge",
     "evals/golden/fault_catalog.toml",
 )
 SMOKE = [("F02", 2), ("F03", 1), ("F04", 1), ("F06", 1), ("F07", 1)]
+# For every type the lowest dev seed that no live trial had used. Fixed before any result (D44).
+SELECTED = [
+    *(("F01", 2), ("F02", 3), ("F03", 3), ("F04", 2), ("F05", 1), ("F06", 2), ("F07", 2)),
+    *(("F08", 2), ("F09", 2), ("F10", 1), ("F11", 1), ("F12", 1), ("B01", 1)),
+]
 ACTIONS: dict[Outcome | None, Action] = {
     Outcome.PR_OPENED: "fix",
     Outcome.RETRIED_OK: "retry",
@@ -61,6 +70,8 @@ def load_cases(split: Split, root: Path | None = None) -> list[Case]:
     root = root or warehouse.REPO / "evals"
     if split == "smoke":
         return list(SMOKE)
+    if split == "selected":
+        return list(SELECTED)
     variants = {name: fault["variants"] for name, fault in load_catalog(root).items()}
     if split == "dev":
         return [(name, seed) for name, n in variants.items() for seed in range(1, n["dev"] + 1)]
@@ -125,13 +136,36 @@ def score(results: list[CaseResult]) -> tuple[dict[str, float | None], dict[str,
     return metrics, counts
 
 
+def _hide_user(value: Any) -> Any:
+    """Replace the home path and the user name in every text: reports are committed."""
+    if isinstance(value, dict):
+        return {key: _hide_user(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_hide_user(item) for item in value]
+    if not isinstance(value, str):
+        return value
+    # The longer one first, because the home path usually contains the name.
+    names = "|".join(map(re.escape, (str(Path.home()), getpass.getuser())))
+    return re.sub(rf"(?<!\w)(?:{names})(?!\w)", "<user>", value)
+
+
 def save(report: EvalReport) -> Path:
     folder = warehouse.REPO / "evals/reports"
     folder.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     path = folder / f"{stamp}-{report.split}-{report.variant}.json"
     part = path.with_name(path.name + ".part")
-    part.write_text(report.model_dump_json(indent=2) + "\n")
+    # Only the free texts: a user called "dev" must not change the name of the split.
+    results = [
+        CaseResult.model_validate(
+            result.model_dump()
+            | _hide_user(
+                result.model_dump(mode="json", include={"details", "attempts", "evidence"})
+            )
+        )
+        for result in report.results
+    ]
+    part.write_text(report.model_copy(update={"results": results}).model_dump_json(indent=2) + "\n")
     os.replace(part, path)
     return path
 
@@ -199,4 +233,7 @@ def compare(a: Variant, b: Variant, split: Split) -> dict[str, Any]:
     if problems:
         raise NotComparable(problems)
     sides: dict[str, Any] = {r.variant: {"metrics": r.metrics, "counts": r.counts} for r in reports}
-    return {"comparable": True, "split": split, **sides}
+    note = {}
+    if first.cases < len(load_cases("dev")):
+        note["note"] = f"{first.cases} cases, about one per fault type: one case is noise"
+    return {"comparable": True, "split": split, "cases": first.cases, **note, **sides}

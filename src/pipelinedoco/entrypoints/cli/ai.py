@@ -78,7 +78,7 @@ def evaluate(
         return
     if split is None:  # no default, because this costs money
         raise typer.BadParameter("choose which cases to run", param_hint="--split")
-    if smoke and split == "holdout":
+    if smoke and split not in ("dev", "smoke"):
         raise typer.BadParameter("it has only dev cases", param_hint="--smoke")
     from pipelinedoco import evaluation  # slow to import, and `doco run` must stay fast
     from pipelinedoco.adapters.llm.client import LlmError

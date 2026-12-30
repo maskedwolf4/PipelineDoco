@@ -81,6 +81,15 @@ def test_smoke_is_five_dev_cases() -> None:
     assert set(SMOKE) <= set(DEV)
 
 
+def test_selected_covers_every_fault_once() -> None:
+    cases = evaluation.load_cases("selected")
+
+    assert [fault for fault, _ in cases] == list(CATALOG)
+    assert set(cases) <= set(DEV)
+    # Fixed before any result was seen (D44).
+    assert [seed for _, seed in cases] == [2, 3, 3, 2, 1, 2, 2, 2, 2, 1, 1, 1, 1]
+
+
 HOLDOUT = [
     (name, fault["variants"]["dev"] + number)
     for name, fault in CATALOG.items()
@@ -903,11 +912,44 @@ def test_agent_code_is_everything_that_decides_a_result() -> None:
     needed = {f"src/pipelinedoco/{name}" for name in folders - {"evaluation", "entrypoints"}}
 
     paths = set(report.AGENT_PATHS)
+    runs_a_case = "src/pipelinedoco/evaluation/__init__.py"
+    assert {runs_a_case, "src/pipelinedoco/triage"} <= paths
 
     assert needed | {"src/pipelinedoco/pipeline.py", "pipeline", "knowledge", CATALOG_FILE} <= paths
     # A corrected score must not need a new paid run.
     others = ("evaluation", "entrypoints", "docs", "tests", "evals/reports")
-    assert not [path for path in paths if any(other in path for other in others)]
+    assert not [path for path in paths - {runs_a_case} if any(other in path for other in others)]
+
+
+def test_running_a_case_counts_as_agent_code(project: Path) -> None:
+    save(project, "rag")
+    commit_file(project, "src/pipelinedoco/evaluation/__init__.py", "another way to run it\n")
+    assert_no_number(show_report())
+
+
+def test_report_hides_the_user_name(project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("LOGNAME", "ada")
+    monkeypatch.setenv("HOME", "/srv/people/a.l")
+    lock = "Conflicting lock in /srv/people/a.l/x.duckdb (PID 7) by user ada. See /home/ada/y"
+    clean = "Conflicting lock in <user>/x.duckdb (PID 7) by user <user>. See /home/<user>/y"
+    case = result("F12", 1, RETRIED).model_copy(
+        update={
+            "details": {"error": lock},
+            "attempts": [{"diagnosis": {"cause": lock}, "validation": {"errors": [lock]}}],
+            "evidence": [Evidence(id="E1", tool="get_run_log", content=f"{lock} Canada")],
+        }
+    )
+    full = EvalReport.model_validate_json(save(project, "rag").read_text())
+
+    path = report.save(full.model_copy(update={"results": [case]}))
+
+    text = path.read_text()
+    assert "a.l" not in text
+    [saved] = EvalReport.model_validate_json(text).results
+    assert saved.details == {"error": clean}
+    assert saved.attempts == [{"diagnosis": {"cause": clean}, "validation": {"errors": [clean]}}]
+    assert saved.evidence[0].content == f"{clean} Canada"
+    assert saved.seconds == case.seconds
 
 
 def save(
@@ -1046,7 +1088,8 @@ def test_compare_two_full_reports(project: Path) -> None:
 
     assert shown.exit_code == 0, shown.stderr
     printed = json.loads(shown.stdout)
-    assert printed.keys() == {"comparable", "split", "rag", "no-rag"}
+    assert printed.keys() == {"comparable", "split", "cases", "rag", "no-rag"}
+    assert printed["cases"] == 37
     assert (printed["comparable"], printed["split"]) == (True, "dev")
     assert printed["rag"]["metrics"]["fix_rate"] == 0.8
     assert printed["no-rag"]["metrics"]["fix_rate"] == 0.6
@@ -1054,6 +1097,25 @@ def test_compare_two_full_reports(project: Path) -> None:
     assert printed["no-rag"]["counts"]["fix_rate"] == [12, 20]
     assert "0.987" not in shown.stdout
     assert report.compare("rag", "no-rag", "dev") is not None
+
+
+def test_compare_says_how_small_the_split_is(project: Path) -> None:
+    for variant in ("rag", "no-rag"):
+        save(project, variant, split="selected", ran=evaluation.load_cases("selected"))
+
+    shown = doco("compare", "--a", "rag", "--b", "no-rag", "--split", "selected")
+
+    assert shown.exit_code == 0, shown.stderr
+    printed = json.loads(shown.stdout)
+    assert printed["cases"] == 13
+    assert printed["note"] == "13 cases, about one per fault type: one case is noise"
+
+
+@pytest.mark.parametrize("split", ["holdout", "selected"])
+def test_smoke_never_replaces_another_split(split: str) -> None:
+    refused = doco("--split", split, "--smoke")
+    assert refused.exit_code == 1  # 2 means an incident
+    assert "only dev cases" in refused.output
 
 
 def spoil_nothing_saved(root: Path) -> None:

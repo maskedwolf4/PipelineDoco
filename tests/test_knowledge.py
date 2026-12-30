@@ -650,6 +650,19 @@ def test_second_load_repairs_and_doubles_nothing(loaded: Library) -> None:
     assert loaded.web.asked == [], "it downloads the pinned files again"
 
 
+def test_half_loaded_knowledge_is_refused(loaded: Library) -> None:
+    [collection] = loaded.client.get_collections().collections
+    points, _ = loaded.client.scroll(collection.name, limit=100)
+    loaded.client.delete(collection.name, [points[0].id])
+
+    for mode in MODES:
+        with pytest.raises(ValueError, match="kb load"):
+            loaded.kb.search(CODE, mode)
+
+    loaded.kb.load()
+    assert loaded.documents(CODE)[0] == DIVIDE
+
+
 def test_cut_download_is_not_used(library: Library) -> None:
     library.web.cut = 100
 
