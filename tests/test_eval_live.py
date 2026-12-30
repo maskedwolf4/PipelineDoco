@@ -12,6 +12,7 @@ The two halves can run at the same time, in processes of their own:
 
 from __future__ import annotations
 
+import getpass
 import hashlib
 import importlib
 import json
@@ -23,7 +24,7 @@ from dataclasses import replace
 from pathlib import Path
 from statistics import median
 from types import SimpleNamespace
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 import duckdb
 import pytest
@@ -519,6 +520,38 @@ def expected_columns(result: CaseResult) -> set[str]:
     return set()
 
 
+def texts(value: Any) -> Iterator[str]:
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict | list):
+        for item in value.values() if isinstance(value, dict) else value:
+            yield from texts(item)
+
+
+def without_user(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {key: without_user(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [without_user(item) for item in value]
+    if isinstance(value, str):
+        home, user = re.escape(str(Path.home())), re.escape(getpass.getuser())
+        return re.sub(rf"(?<!\w)({home}|{user})(?!\w)", "<user>", value)
+    return value
+
+
+def check_saved(quoted: EvalReport, full: EvalReport) -> None:
+    """The file holds the same report, but its free texts do not name the user."""
+    saved, expected = quoted.model_dump(mode="json"), full.model_dump(mode="json")
+    user = re.compile(rf"(?<!\w){re.escape(getpass.getuser())}(?!\w)")
+    for result in expected["results"]:
+        for field in ("details", "attempts", "evidence"):
+            result[field] = without_user(result[field])
+    for result in saved["results"]:
+        for text in texts([result[field] for field in ("details", "attempts", "evidence")]):
+            assert not user.search(text.replace("<user>", "")), "a saved text names the user"
+    assert saved == expected
+
+
 def check_numbers(model: FakeModel, counts: dict[str, tuple[int, int]]) -> None:
     full, plays = model.full, model.plays.values()
     assert [(r.fault, r.seed) for r in full.results] == list(model.plays)
@@ -531,7 +564,7 @@ def check_numbers(model: FakeModel, counts: dict[str, tuple[int, int]]) -> None:
     seconds = [r.seconds for r in full.results if r.seconds is not None]
     assert len(seconds) == sum(play.outcome is not None for play in plays)
     assert full.metrics["median_seconds"] == median(seconds)
-    assert model.quoted.model_dump(mode="json") == full.model_dump(mode="json")
+    check_saved(model.quoted, full)
 
 
 # The two evals of a half

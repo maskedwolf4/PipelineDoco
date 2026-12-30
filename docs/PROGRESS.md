@@ -6,12 +6,12 @@ Only the lead agent updates this file, after every pass, so a new session can co
 
 - **Phase:** 3, 4 and 5 together (D43)
 - **Branch:** `phase-5`, created from `phase-4` on 2026-12-30 at 9f749f8. Some phase 5 code is on `phase-4` too, because both phases were built side by side
-- **Wave:** phase 3 clean-ups and all phase 4 code done. Phase 5: waves 0 to 2 done, waves 3 and 4 are being built
-- **In progress on 2026-12-30:** Terraform, CI and monitoring (3a, 4a), and the replayed Kafka stream (3b)
-- **Still to do:** try the dashboard with the real API and worker, then the checks without a model (section 5 of `docs/plans/phase-4.md`)
+- **Wave:** all code of phases 3, 4 and 5 is written (part A below is done). Waiting at part B
+- **In progress:** nothing
 - **Failed tries:** 0
-- **Blocker:** none for the code. No live model call before the owner has put in the new Groq key
-- **Next step:** finish part A of the list below
+- **Blocker:** the new Groq key. The owner puts it into `.env`, then part C starts
+- **Next step:** part C: the triage score of the language model, the live cases of phases 2 and 4, the two selected runs, `make phase-check PHASE=5` in live mode, then the verifier. After that the owner brings new cases
+- **Before a new part C:** start `make app` with `LLM_MODE=live` and set `BASE_URL=http://127.0.0.1:8000` for phase 5. For P5-8, `docker compose --profile kafka up -d --wait kafka`
 
 ### On "continue": what to do, in this order
 
@@ -50,8 +50,8 @@ about 71 requests and 186,000 of 200,000 tokens. Tell the owner before it starts
 | 1. A pipeline you can break | Final, code at 8ce1f51 | FINAL, 2026-12-28, lowest score 9 | |
 | 2. An agent that fixes one failure | Final, code at d3caa64 | FINAL, 2026-12-28, lowest score 8 | |
 | 3. RAG, evals and guardrails | Built, NOT FINAL: P3-7 has 22 of 37 cases, P3-8 is open | GO for the full run, 2026-12-29 | |
-| 4. Fine-tuning and MLOps | Code done. P4-1, P4-5 and P4-6 pass. P4-2, P4-3 and P4-7 wait for the live model | | |
-| 5. Ship it | In progress | | |
+| 4. Fine-tuning and MLOps | Code done. P4-1, P4-4 (provisional champion), P4-5 and P4-6 pass. P4-2, P4-3 and P4-7 wait for the live model | | |
+| 5. Ship it | Code done, local only. P5-1, P5-3, P5-4, P5-6, P5-7 and P5-8 pass. P5-2 and P5-5 wait for the live model | | |
 
 ## Eval rounds
 
@@ -96,3 +96,6 @@ One line per finished case: date, case, commit and what was learned.
 - 2026-12-30, API, worker, login, events (a573180), mock mode only: 50 jobs, one worker killed, none lost. P5-2 and P5-5 need the live model.
 - 2026-12-30, P4-5 and P4-6 pass (9f749f8). The newest 50 real incidents raise the alarm, as expected: they are all taxi data.
 - 2026-12-30, `tests/test_eval_live.py` was red because its copied project has no champion, so the triage step asked the model once more. The test fixes the choice now.
+- 2026-12-30, P5-6, P5-7 and P5-8 pass. The dashboard was also tried by hand with the real API and worker: a late file recovered live, a renamed column went to a person (mock replies).
+- 2026-12-30, checks without a model on 18ae082: `make check` exit 0 with 1,391 tests, 48 live database tests, 5 worker crash tests, all blocking cases of phase 1, P2-1, P2-4, P2-5 and P3-1 to P3-6. P3-7 and P3-8 fail, as agreed (D43).
+- 2026-12-30, found by those checks and fixed: `doco` loaded the model library at every start, the drift folder was missing from the agent paths, and one rehearsal test did not know that saved reports hide the user name.
