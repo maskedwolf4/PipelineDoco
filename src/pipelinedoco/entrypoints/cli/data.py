@@ -111,6 +111,10 @@ def scenario(
     triage_down: Annotated[
         bool, typer.Option("--triage-down", help="Make the registry of triage models unreachable.")
     ] = False,
+    source: Annotated[
+        Literal["kafka"] | None,
+        typer.Option(help="Send the broken trips through a replayed stream before the run."),
+    ] = None,
     as_json: JsonOption = False,
 ) -> None:
     """Reset, inject one fault, run and optionally heal. The fault stays in place."""
@@ -124,6 +128,11 @@ def scenario(
     with _one_line_errors():
         _require_healthy(reset_all())
         chosen.apply(seed)
+        if source == "kafka":
+            from pipelinedoco.adapters import kafka
+
+            with _one_line_errors(ValueError):  # a message that is not what we sent
+                kafka.through_stream(warehouse.doco_home() / "landing")
         _, incident = run_once()
     result: dict[str, object] = {
         "fault": fault,

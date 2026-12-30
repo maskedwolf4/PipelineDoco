@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import json
 from datetime import UTC, datetime
+from pathlib import Path
 
 import pytest
 from test_cli_run import replace
 from typer.testing import CliRunner
 
 from pipelinedoco import agent
+from pipelinedoco.adapters import kafka
 from pipelinedoco.core.contracts import (
     FailureKind,
     FaultApplied,
@@ -99,6 +101,46 @@ def test_scenario_order_is_reset_inject_run(recorder: Recorder) -> None:
     assert result.exit_code == 0, result.stderr
     # No revert: a later heal needs the fault to be in place.
     assert recorder.calls == ["reset", "apply 3", "run"]
+
+
+def test_source_kafka_streams_between_inject_and_run(
+    recorder: Recorder, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    def through_stream(landing: Path) -> int:
+        recorder.calls.append(f"stream {landing.relative_to(tmp_path)}")
+        return 1
+
+    monkeypatch.setenv("DOCO_HOME", str(tmp_path))
+    monkeypatch.setattr(kafka, "through_stream", through_stream)
+    plain = CliRunner().invoke(app, ["scenario", "F01", "--seed", "3", "--json"])
+    recorder.calls.clear()
+
+    result = CliRunner().invoke(
+        app, ["scenario", "F01", "--seed", "3", "--source", "kafka", "--json"]
+    )
+
+    assert result.exit_code == 0, result.stderr
+    assert recorder.calls == ["reset", "apply 3", "stream landing", "run"]
+    assert result.stdout == plain.stdout
+
+
+@pytest.mark.parametrize("error", [ConnectionError, ValueError])
+def test_source_kafka_that_fails_is_one_line(
+    recorder: Recorder, monkeypatch: pytest.MonkeyPatch, error: type[Exception]
+) -> None:
+    def through_stream(landing: Path) -> int:
+        raise error("No Kafka\nbroker")
+
+    monkeypatch.setattr(kafka, "through_stream", through_stream)
+
+    result = CliRunner().invoke(
+        app, ["scenario", "F01", "--seed", "3", "--source", "kafka", "--json"]
+    )
+
+    assert result.exit_code == 1
+    assert result.stdout == ""
+    assert result.stderr == "No Kafka broker\n"
+    assert recorder.calls == ["reset", "apply 3"], "the files were not streamed, but the run began"
 
 
 def test_scenario_stops_when_the_reset_is_not_healthy(
