@@ -100,6 +100,7 @@ make phase-check PHASE=1
 - **The checks compare results, not intent.** A patch could still behave differently on a later day, so the review matters.
 - **Silent changes in the source always go to a person.** So do removed columns that nothing replaces.
 - **The triage training data is partly artificial.** Its errors come from faults put into five public dbt projects, and about a quarter were reworded.
+- **No public login page yet.** The API accepts Supabase logins, but the dashboard only knows the local login of this machine.
 - **The stream input replays stored files** through Kafka. It is not real-time processing.
 
 The complete list, with reasons, is in [docs/DECISIONS.md](docs/DECISIONS.md).

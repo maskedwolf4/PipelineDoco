@@ -12,6 +12,11 @@ Only the lead agent updates this file, after every pass, so a new session can co
   `make app` with `LLM_MODE=live` and `BASE_URL=http://127.0.0.1:8000 make phase-check PHASE=5 CASE=P5-2`;
   `LLM_MODE=live uv run doco eval --split selected --no-rag`; `uv run doco eval compare --a rag --b no-rag --split selected --json`
 - **Do not** change anything under the agent paths before `compare`, or both runs are outdated
+- **Verifier's findings to fix after `compare`,** together with the owner's new cases:
+  1. `triage.choose`: when the champion says `escalate` but is unsure, and the language model fails too, the result is `fix`. It should stay `escalate`
+  2. `checks.yml`: the list of agent folders lacks `src/pipelinedoco/drift`
+  3. `web/app/evals/page.tsx`: shows "100%" for 5 of 5 without the "too few" sentence for the selected set
+  4. `triage-eval report` does not carry the warning of D48. The file is frozen, so changing it means scoring again
 - **Failed tries:** 0
 
 ### On "continue": what to do, in this order
@@ -51,8 +56,8 @@ about 71 requests and 186,000 of 200,000 tokens. Tell the owner before it starts
 | 1. A pipeline you can break | Final, code at 8ce1f51 | FINAL, 2026-12-28, lowest score 9 | |
 | 2. An agent that fixes one failure | Final, code at d3caa64 | FINAL, 2026-12-28, lowest score 8 | |
 | 3. RAG, evals and guardrails | Built, NOT FINAL: P3-7 has 22 of 37 cases, P3-8 is open | GO for the full run, 2026-12-29 | |
-| 4. Fine-tuning and MLOps | Built. P4-1 to P4-7 pass. The verifier has not judged it yet | | |
-| 5. Ship it | Code done, local only. All blocking cases pass except P5-2, which waits for Groq's daily limit | | |
+| 4. Fine-tuning and MLOps | Final, code at 1c882a6. Each blocking case was run on its own, not in one `make phase-check PHASE=4`, to save Groq tokens | FINAL, 2026-12-30, lowest score 8 | |
+| 5. Ship it | Code done, local only. All blocking cases pass except P5-2, which waits for Groq's daily limit | FINAL once P5-2 passes, 2026-12-30, lowest blocking score 8 | |
 
 ## Eval rounds
 
@@ -103,3 +108,4 @@ One line per finished case: date, case, commit and what was learned.
 - 2026-12-30, found by those checks and fixed: `doco` loaded the model library at every start, the drift folder was missing from the agent paths, and one rehearsal test did not know that saved reports hide the user name.
 - 2026-12-30, the language model scored on the frozen triage test: 27 of 40, 28 of 39, 17 of 40. The fine-tuned model is the final champion (1c882a6). P4-2, P4-3 and P4-4 pass.
 - 2026-12-30, live: P2-2, P2-3, P2-6 and P4-7 pass on the first try. P5-5 passes without a model call.
+- 2026-12-30, verification: phase 4 FINAL, phase 5 FINAL once P5-2 passes. The verifier's attacks on logins, other users' incidents, `/metrics` and secrets all failed. Four findings can wait and are listed above.

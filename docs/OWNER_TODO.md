@@ -82,5 +82,6 @@ Only you can do these. The lead adds to this list as work goes on. Results so fa
   Start it with `make app` and `npm --prefix web run dev`. Give no help, and note where they hesitate.
 - **P5-10.** Run one public benchmark, and put its command, date and score into `README.md`.
 - **Holdout result.** After you have run it, put it into `README.md`. Until then the README shows no rates.
+- **Decide on a login page.** The dashboard has none for Supabase, so it cannot be used on a public address yet. `docs/phases/phase-5.md` names Supabase login in step 2; the API part is built.
 - **Deployment, only if you want it.** The checklist and the monthly cost (about $100) are in section 8 of `docs/plans/phase-5.md`.
 - **Look at the open questions** at the end of `docs/plans/phase-4.md` and `docs/plans/phase-5.md`. The defaults are used until you say otherwise.
