@@ -6,12 +6,13 @@ Only the lead agent updates this file, after every pass, so a new session can co
 
 - **Phase:** 3, 4 and 5 together (D43)
 - **Branch:** `phase-5`, created from `phase-4` on 2026-12-30 at 9f749f8. Some phase 5 code is on `phase-4` too, because both phases were built side by side
-- **Wave:** all code of phases 3, 4 and 5 is written (part A below is done). Waiting at part B
-- **In progress:** nothing
+- **Wave:** part C, everything that needs the model. The code is frozen at 1c882a6, apart from saved results and docs
+- **Blocker:** Groq's daily limit, reached on 2026-12-30 at 10:08. The new key belongs to the same organization, so yesterday's use counts too. By Groq's error message, room comes back steadily, about 8,300 tokens an hour
+- **Open:** P5-2 (about 6,000 tokens), then the selected run without RAG (about 53,000), then `compare`, then the verifier's last word. Commands:
+  `make app` with `LLM_MODE=live` and `BASE_URL=http://127.0.0.1:8000 make phase-check PHASE=5 CASE=P5-2`;
+  `LLM_MODE=live uv run doco eval --split selected --no-rag`; `uv run doco eval compare --a rag --b no-rag --split selected --json`
+- **Do not** change anything under the agent paths before `compare`, or both runs are outdated
 - **Failed tries:** 0
-- **Blocker:** the new Groq key. The owner puts it into `.env`, then part C starts
-- **Next step:** part C: the triage score of the language model, the live cases of phases 2 and 4, the two selected runs, `make phase-check PHASE=5` in live mode, then the verifier. After that the owner brings new cases
-- **Before a new part C:** start `make app` with `LLM_MODE=live` and set `BASE_URL=http://127.0.0.1:8000` for phase 5. For P5-8, `docker compose --profile kafka up -d --wait kafka`
 
 ### On "continue": what to do, in this order
 
@@ -50,8 +51,8 @@ about 71 requests and 186,000 of 200,000 tokens. Tell the owner before it starts
 | 1. A pipeline you can break | Final, code at 8ce1f51 | FINAL, 2026-12-28, lowest score 9 | |
 | 2. An agent that fixes one failure | Final, code at d3caa64 | FINAL, 2026-12-28, lowest score 8 | |
 | 3. RAG, evals and guardrails | Built, NOT FINAL: P3-7 has 22 of 37 cases, P3-8 is open | GO for the full run, 2026-12-29 | |
-| 4. Fine-tuning and MLOps | Code done. P4-1, P4-4 (provisional champion), P4-5 and P4-6 pass. P4-2, P4-3 and P4-7 wait for the live model | | |
-| 5. Ship it | Code done, local only. P5-1, P5-3, P5-4, P5-6, P5-7 and P5-8 pass. P5-2 and P5-5 wait for the live model | | |
+| 4. Fine-tuning and MLOps | Built. P4-1 to P4-7 pass. The verifier has not judged it yet | | |
+| 5. Ship it | Code done, local only. All blocking cases pass except P5-2, which waits for Groq's daily limit | | |
 
 ## Eval rounds
 
@@ -59,6 +60,7 @@ Record every round, including the ones that did not help. Always write counts.
 
 | Date | Commit | Split | Variant | Fix rate | Wrong-fix rate | Cost per incident | What changed |
 |---|---|---|---|---|---|---|---|
+| 2026-12-30 | 1c882a6 | selected, 13 dev cases | rag | 5 of 5 | 0 of 5 | $0.0016 | First run on the combined code. Triage 12 of 12, silent errors 3 of 3, false alarms 0 of 1. Too small for a rate. 6 of the 13 cases also ran on 2026-12-29. See D36 |
 
 ## Log
 
@@ -99,3 +101,5 @@ One line per finished case: date, case, commit and what was learned.
 - 2026-12-30, P5-6, P5-7 and P5-8 pass. The dashboard was also tried by hand with the real API and worker: a late file recovered live, a renamed column went to a person (mock replies).
 - 2026-12-30, checks without a model on 18ae082: `make check` exit 0 with 1,391 tests, 48 live database tests, 5 worker crash tests, all blocking cases of phase 1, P2-1, P2-4, P2-5 and P3-1 to P3-6. P3-7 and P3-8 fail, as agreed (D43).
 - 2026-12-30, found by those checks and fixed: `doco` loaded the model library at every start, the drift folder was missing from the agent paths, and one rehearsal test did not know that saved reports hide the user name.
+- 2026-12-30, the language model scored on the frozen triage test: 27 of 40, 28 of 39, 17 of 40. The fine-tuned model is the final champion (1c882a6). P4-2, P4-3 and P4-4 pass.
+- 2026-12-30, live: P2-2, P2-3, P2-6 and P4-7 pass on the first try. P5-5 passes without a model call.
