@@ -24,6 +24,7 @@ AGENT_PATHS = (
     "src/pipelinedoco/knowledge",
     "src/pipelinedoco/sandbox",
     "src/pipelinedoco/detector",
+    "src/pipelinedoco/drift",
     "src/pipelinedoco/faults",
     "src/pipelinedoco/core",
     "src/pipelinedoco/adapters",

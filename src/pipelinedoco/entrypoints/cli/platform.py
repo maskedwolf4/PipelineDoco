@@ -23,7 +23,6 @@ import typer
 from pydantic import BaseModel
 
 from pipelinedoco.adapters import postgres, warehouse
-from pipelinedoco.adapters.llm import client
 from pipelinedoco.core.contracts import (
     FailureKind,
     Incident,
@@ -35,8 +34,8 @@ from pipelinedoco.core.contracts import (
 )
 from pipelinedoco.entrypoints.cli.data import JsonOption, _one_line_errors, _show
 
-# The API, the worker and their libraries are imported where they are needed: they are slow to
-# import, and `doco run` must stay fast.
+# The API, the worker, the model client and their libraries are imported where they are needed:
+# they are slow to import, and `doco run` must stay fast.
 
 BaseUrl = Annotated[
     str, typer.Option("--base-url", envvar="BASE_URL", help="Address of the API or the web app.")
@@ -65,6 +64,7 @@ def serve(
     """Start the API."""
     import uvicorn
 
+    from pipelinedoco.adapters.llm import client
     from pipelinedoco.entrypoints import api
     from pipelinedoco.entrypoints.api import auth
 
@@ -85,6 +85,8 @@ def _prepare_worker() -> None:
 
 def worker() -> None:
     """Build a clean warehouse, then run the jobs of the demo one after the other."""
+    from pipelinedoco.adapters.llm import client
+
     with _one_line_errors(client.LlmError):
         client.mode()
     # In a process of its own: DuckDB's threads must not exist when Celery forks.
@@ -145,6 +147,8 @@ def demo_record(
 
 @contextmanager
 def _http(base_url: str) -> Iterator[httpx.Client]:
+    from pipelinedoco.adapters.llm import client
+
     with (
         _one_line_errors(httpx.HTTPError, httpx.InvalidURL, ValueError, client.LlmError),
         httpx.Client(base_url=base_url, timeout=30) as http,
@@ -475,6 +479,8 @@ class _Answer(BaseModel):
 
 def _is_refused(incident_id: str) -> bool:
     """Whether the last check before a paid call stops it too."""
+    from pipelinedoco.adapters.llm import client
+
     before = os.environ.get("LLM_MODE")
     os.environ["LLM_MODE"] = "live"
     try:
@@ -491,6 +497,8 @@ def _is_refused(incident_id: str) -> bool:
 
 def smoke_budget(base_url: BaseUrl = LOCAL_API, as_json: JsonOption = False) -> None:
     """Pretend that today's money is spent, and check that no model is called any more."""
+    from pipelinedoco.adapters.llm import client
+
     with _http(base_url) as http:
         if http.get("/api/health").json()["llm_mode"] != "live":
             _finish({"llm_mode": "mock", "note": MOCK_NOTE}, as_json, passed=False)

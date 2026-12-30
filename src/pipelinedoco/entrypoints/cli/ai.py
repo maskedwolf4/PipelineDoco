@@ -3,19 +3,18 @@
 import os
 import re
 import secrets
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import uuid4
 
 import typer
 
-from pipelinedoco import knowledge, triage
+from pipelinedoco import knowledge
 from pipelinedoco.adapters import postgres
 from pipelinedoco.adapters.mlflow import CHAMPION, Registered
 from pipelinedoco.core.contracts import EvalReport, PrMode, Split, ValidationResult, Variant
 from pipelinedoco.entrypoints.cli import data
 from pipelinedoco.entrypoints.cli.data import JsonOption, _one_line_errors, _show
 from pipelinedoco.faults import FAULTS
-from pipelinedoco.triage import evaluation as triage_eval
 
 
 def mcp_check(as_json: JsonOption = False) -> None:
@@ -161,14 +160,19 @@ def kb_eval(as_json: JsonOption = False) -> None:
 
 
 def triage_run(
-    model: Annotated[triage_eval.ModelName, typer.Option(help="Which model to ask.")],
+    # The names of triage.evaluation.ModelName, which is slow to import.
+    model: Annotated[
+        Literal["tfidf_logreg", "prompted_llm", "finetuned"],
+        typer.Option(help="Which model to ask."),
+    ],
     as_json: JsonOption = False,
 ) -> None:
     """Score one triage model on the test examples. Run it again to go on after a stop."""
     from pipelinedoco.adapters.llm.client import LlmError
+    from pipelinedoco.triage import evaluation
 
     with _one_line_errors(LlmError, ValueError):
-        result = triage_eval.run(model)
+        result = evaluation.run(model)
     _show(result, as_json)
     if result["status"] != "complete":
         raise typer.Exit(1)
@@ -176,8 +180,10 @@ def triage_run(
 
 def triage_report(as_json: JsonOption = False) -> None:
     """Compare the triage models. Fails while one of them is not measured."""
+    from pipelinedoco.triage import evaluation
+
     with _one_line_errors(ValueError):
-        result = triage_eval.report()
+        result = evaluation.report()
     _show(result, as_json)
     if result["status"] != "complete":
         raise typer.Exit(1)
@@ -200,6 +206,8 @@ def _show_model(model: Registered, as_json: bool) -> None:
 
 def model_register(as_json: JsonOption = False) -> None:
     """Make the best scored triage model the champion."""
+    from pipelinedoco import triage
+
     with _one_line_errors(ValueError):
         model = triage.register()
     _show_model(model, as_json)
@@ -210,6 +218,8 @@ def model_show(
     as_json: JsonOption = False,
 ) -> None:
     """Show a registered triage model. Fails when there is none."""
+    from pipelinedoco import triage
+
     with _one_line_errors(ValueError):
         model = triage.show(alias)
     _show_model(model, as_json)
