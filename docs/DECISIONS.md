@@ -50,6 +50,9 @@ One entry per choice that someone could reasonably question. Interviewers ask ab
 | D42 | Known limit: before the first healthy run, a made-up value can pass | There is no schema and there are no numbers to compare with, so only the build, the tests, the patch policy and the source totals are left. The pull request then says that no numbers were compared. `doco reset` records a healthy run, so this affects a new installation only | Escalate everything until there is a healthy run | Proposed |
 | D43 | All code of phases 3, 4 and 5 is finished first. Then one selected evaluation runs on the combined code, with and without RAG | The owner decided this on 2026-12-29, because the long runs wait for Groq's daily limit. P3-7 asks for 37 cases and P3-8 for the dev split, so both stay open and phase 3 cannot be final | Finish the full runs first | Accepted |
 | D44 | The selected cases are F01-2, F02-3, F03-3, F04-2, F05-1, F06-2, F07-2, F08-2, F09-2, F10-1, F11-1, F12-1 and B01-1 | One for each fault type: the lowest dev seed that no live trial used. Fixed before any result on the combined code. Six of them ran in the unfinished full run, and F02-3 failed there | Choose cases that went well, which would flatter the number | Proposed |
+| D45 | The triage model may read which kind of dbt test failed | Without it, all failed tests look the same. `ARCHITECTURE.md` section 12 names only the kind, the error and the schema diff | Leave it out | Proposed |
+| D46 | MLflow keeps its registry in a local SQLite file, without a server | One user on one machine. A server would cost memory that this machine does not have | An MLflow server in Docker | Proposed |
+| D47 | From 2026-12-30 on, the engineer writes the failing tests in the same step as the code | The owner wants phases 4 and 5 in about two hours. The verifier still judges work that it did not do | A test-writer before every step, as `AGENTS.md` describes | Proposed |
 
 ## Details
 

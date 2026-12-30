@@ -15,7 +15,10 @@ LlmMode = Literal["mock", "live"]
 Validation = Literal["passed", "failed", "not_run"]
 Variant = Literal["rag", "no-rag"]
 Action = Literal["fix", "retry", "escalate", "no_action"]
-Split = Literal["dev", "smoke", "holdout"]
+Split = Literal["dev", "smoke", "holdout", "selected"]
+TriageAction = Literal["retry", "fix", "escalate"]
+JobKind = Literal["break", "heal"]
+JobState = Literal["queued", "running", "done", "failed"]
 
 
 class Contract(BaseModel):
@@ -213,3 +216,92 @@ class EvalReport(Contract):
     metrics: dict[str, float | None]
     counts: dict[str, tuple[int, int]]  # metric -> (hits, out of)
     results: list[CaseResult]
+
+
+class TriageExample(Contract):
+    id: str
+    project: str
+    fault: str
+    variant: int
+    split: Literal["train", "seen", "unseen_project", "unseen_fault_types"]
+    label: TriageAction
+    failure_kind: FailureKind
+    failed_node: str
+    error_text: str
+    schema_diff: dict[str, RelationDiff] | None
+    text: str  # all that a model reads
+    group: str  # near-duplicates share it
+    rewritten: bool  # wording changed by our code, not a real log
+
+
+class TriagePrediction(Contract):
+    """Also the model's output schema: no defaults."""
+
+    action: TriageAction
+    confidence: float
+
+
+class Health(Contract):
+    status: Literal["ok", "down"]
+    llm_mode: LlmMode
+    failed: list[str]
+
+
+class Job(Contract):
+    id: str
+    kind: JobKind
+    incident_id: str | None
+    state: JobState
+    replay: bool  # no budget was left, so the recording is shown
+    error: str | None
+
+
+class IncidentRow(Contract):
+    id: str
+    failure_kind: FailureKind
+    failed_node: str
+    status: str
+    created_at: datetime
+    outcome: Outcome | None
+
+
+class HealStep(Contract):
+    seq: int
+    node: str
+    attempt: int
+    at: datetime  # when the step started
+
+
+class AttemptView(Contract):
+    attempt_no: int
+    diagnosis: Diagnosis | None
+    patch: str | None
+    validation: ValidationResult
+    cost_usd: float
+
+
+class Recording(Contract):
+    recorded_at: datetime
+    git_sha: str
+    model: str
+
+
+class IncidentPage(Contract):
+    incident: Incident
+    attempts: list[AttemptView]
+    evidence: list[Evidence]
+    steps: list[HealStep]
+    result: HealResult | None
+    job: Job | None
+    recording: Recording | None  # set only for the saved run that is shown as a recording
+
+
+class EvalSummary(Contract):
+    split: Split
+    variant: Variant
+    model: str
+    git_sha: str
+    cases: int
+    metrics: dict[str, float | None]
+    counts: dict[str, tuple[int, int]]
+    stale_commits: int
