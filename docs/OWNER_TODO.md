@@ -59,7 +59,7 @@ Only you can do these. The lead adds to this list as work goes on. Results so fa
   - `evals/retrieval_questions.toml` (50 questions). About 12 of them share many words with their answer, which makes them easy.
 - **Decisions D16 to D19** in `docs/DECISIONS.md` are `Proposed`. Look hardest at D18: no test checks that taxi zones are unique,
   because the fault catalog defines F06 as silent.
-- **Decisions D20 to D42** are `Proposed` too, apart from D34 and D43. Look hardest at these:
+- **Decisions D20 to D48** are `Proposed` too, apart from D34 and D43. Look hardest at these:
   - D21: a patch may only change existing `.sql` models. This is stricter than `ARCHITECTURE.md` section 9.
   - D27, D29 and D32: what the automatic checks cannot catch. When you review a pull request, look for results written in as numbers,
     conditions on a date or on chance, new or retyped columns, and text that does not belong there. Also look at the source column
@@ -74,5 +74,13 @@ Only you can do these. The lead adds to this list as work goes on. Results so fa
   `docs/plans/phase-3.md`.
 - **Accept the five dbt projects** for the training data: section 2 of `docs/plans/phase-4.md` lists them with licence and commit. The lead uses them
   unless you name others.
-- **Later in phase 4:** read 50 generated examples and check their labels, and write down why the champion won (P4-8).
+- **Triage data and models (P4-8).**
+  1. Read 50 examples and check their labels: `shuf -n 50 evals/triage/dataset.jsonl`.
+  2. Read D48. Two of the three test groups are close to the training data, so only `unseen_fault_types` tells you much.
+  3. After the language model has been scored, run `uv run doco triage-eval report --json` and write down why the champion won.
+- **P5-9.** Someone who has not seen the project sits at this laptop, opens `http://127.0.0.1:3000`, breaks the pipeline and watches it recover.
+  Start it with `make app` and `npm --prefix web run dev`. Give no help, and note where they hesitate.
+- **P5-10.** Run one public benchmark, and put its command, date and score into `README.md`.
+- **Holdout result.** After you have run it, put it into `README.md`. Until then the README shows no rates.
+- **Deployment, only if you want it.** The checklist and the monthly cost (about $100) are in section 8 of `docs/plans/phase-5.md`.
 - **Look at the open questions** at the end of `docs/plans/phase-4.md` and `docs/plans/phase-5.md`. The defaults are used until you say otherwise.

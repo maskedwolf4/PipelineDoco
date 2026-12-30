@@ -5,11 +5,10 @@ Only the lead agent updates this file, after every pass, so a new session can co
 ## Now
 
 - **Phase:** 3, 4 and 5 together (D43)
-- **Branch:** `phase-4`. `phase-5` is created from it when the phase 4 code is done. Some phase 5 code is on `phase-4` already, because both phases are built side by side
-- **Wave:** phase 3 clean-ups done. Phase 4: Briefs A to E done, Brief F (drift) open. Phase 5: wave 0 done, waves 1 and 2 are being built
-- **In progress on 2026-12-30:** API, worker, login and events (briefs 1 and 2a), and drift (Brief F). The dashboard (2b) is built against faked replies and still needs one try with the real API and worker
-- **Still to build:** Brief F with `scenario --triage-down`, Terraform and CI, the Kafka stream, metrics and monitoring, the README
-- **Known red test:** `tests/test_eval_live.py` counts one model request too few, probably since the triage step was added. To be checked and corrected
+- **Branch:** `phase-5`, created from `phase-4` on 2026-12-30 at 9f749f8. Some phase 5 code is on `phase-4` too, because both phases were built side by side
+- **Wave:** phase 3 clean-ups and all phase 4 code done. Phase 5: waves 0 to 2 done, waves 3 and 4 are being built
+- **In progress on 2026-12-30:** Terraform, CI and monitoring (3a, 4a), and the replayed Kafka stream (3b)
+- **Still to do:** try the dashboard with the real API and worker, then the checks without a model (section 5 of `docs/plans/phase-4.md`)
 - **Failed tries:** 0
 - **Blocker:** none for the code. No live model call before the owner has put in the new Groq key
 - **Next step:** finish part A of the list below
@@ -51,7 +50,7 @@ about 71 requests and 186,000 of 200,000 tokens. Tell the owner before it starts
 | 1. A pipeline you can break | Final, code at 8ce1f51 | FINAL, 2026-12-28, lowest score 9 | |
 | 2. An agent that fixes one failure | Final, code at d3caa64 | FINAL, 2026-12-28, lowest score 8 | |
 | 3. RAG, evals and guardrails | Built, NOT FINAL: P3-7 has 22 of 37 cases, P3-8 is open | GO for the full run, 2026-12-29 | |
-| 4. Fine-tuning and MLOps | In progress: P4-1 passes, both local models are scored, the language model is not | | |
+| 4. Fine-tuning and MLOps | Code done. P4-1, P4-5 and P4-6 pass. P4-2, P4-3 and P4-7 wait for the live model | | |
 | 5. Ship it | In progress | | |
 
 ## Eval rounds
@@ -94,3 +93,6 @@ One line per finished case: date, case, commit and what was learned.
 - 2026-12-30, both local triage models trained (14 min) and scored once on the frozen protocol 20534d43cf992bce. Correct on seen / unseen project / unseen fault types: fine-tuned 40 of 40, 39 of 39, 30 of 40; TF-IDF 37, 35, 21; fixed rules 36, 35, 20. Trust only the last column (D48). There the fine-tuned model says `fix` for 8 of 20 incidents that a person should see.
 - 2026-12-30, the fine-tuned model is the provisional champion, version 1. The language model has no score yet, so P4-2 and P4-3 stay red.
 - 2026-12-30, dashboard: 17 browser tests pass in the engineer's run, all with faked API replies.
+- 2026-12-30, API, worker, login, events (a573180), mock mode only: 50 jobs, one worker killed, none lost. P5-2 and P5-5 need the live model.
+- 2026-12-30, P4-5 and P4-6 pass (9f749f8). The newest 50 real incidents raise the alarm, as expected: they are all taxi data.
+- 2026-12-30, `tests/test_eval_live.py` was red because its copied project has no champion, so the triage step asked the model once more. The test fixes the choice now.
