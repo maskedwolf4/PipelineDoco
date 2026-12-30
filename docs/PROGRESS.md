@@ -5,12 +5,14 @@ Only the lead agent updates this file, after every pass, so a new session can co
 ## Now
 
 - **Phase:** 3, 4 and 5 together (D43)
-- **Branch:** `phase-4`. Create `phase-5` from it when the phase 4 code is done
-- **Wave:** nothing is started. Plans are ready, and the owner starts the work by typing "continue"
-- **Cases in progress and their agents:** none. Nothing runs in the background, and all work is committed
+- **Branch:** `phase-4`. `phase-5` is created from it when the phase 4 code is done. Some phase 5 code is on `phase-4` already, because both phases are built side by side
+- **Wave:** phase 3 clean-ups done. Phase 4: Briefs A to E done, Brief F (drift) open. Phase 5: wave 0 done, waves 1 and 2 are being built
+- **In progress on 2026-12-30:** API, worker, login and events (briefs 1 and 2a), the dashboard in `web/` (brief 2b), and the training of the two local triage models
+- **Still to build:** Brief F with `scenario --triage-down`, Terraform and CI, the Kafka stream, metrics and monitoring, the README
+- **Known red test:** `tests/test_eval_live.py` counts one model request too few, probably since the triage step was added. To be checked and corrected
 - **Failed tries:** 0
 - **Blocker:** none for the code. No live model call before the owner has put in the new Groq key
-- **Next step:** the list below, from the top
+- **Next step:** finish part A of the list below
 
 ### On "continue": what to do, in this order
 
@@ -49,8 +51,8 @@ about 71 requests and 186,000 of 200,000 tokens. Tell the owner before it starts
 | 1. A pipeline you can break | Final, code at 8ce1f51 | FINAL, 2026-12-28, lowest score 9 | |
 | 2. An agent that fixes one failure | Final, code at d3caa64 | FINAL, 2026-12-28, lowest score 8 | |
 | 3. RAG, evals and guardrails | Built, NOT FINAL: P3-7 has 22 of 37 cases, P3-8 is open | GO for the full run, 2026-12-29 | |
-| 4. Fine-tuning and MLOps | Planned, nothing built | | |
-| 5. Ship it | Planned, nothing built | | |
+| 4. Fine-tuning and MLOps | In progress: P4-1 passes, no model is scored yet | | |
+| 5. Ship it | In progress | | |
 
 ## Eval rounds
 
@@ -85,3 +87,7 @@ One line per finished case: date, case, commit and what was learned.
 - 2026-12-29, verification before the full run: GO. All P3-1 to P3-6 score 8 or 9. The run started at 22:12 and stopped twice, for the limit per minute and the limit per day.
 - 2026-12-29, the owner postponed the rest of the evaluation until after phase 4. So far, dev set only and not a full report: 17 of 20 repair cases correct, no wrong pull request, 3 escalated.
 - 2026-12-29, the owner combined phases 3, 4 and 5: all code first, then one selected evaluation (D43, D44). Plans for phases 4 and 5 written.
+- 2026-12-30, phase 3 clean-ups: a second attempt now learns why the last patch was refused, and the split `selected` exists (1d579e0).
+- 2026-12-30, triage models, scoring, training code and the champion in the agent (412f0dd, b195c1e). No scores yet.
+- 2026-12-30, phase 5 foundation: job store, healing steps, and a budget lock that a test with two processes proves (bfff033). Closes D30.
+- 2026-12-30, P4-1: 1,054 examples from five public projects and taxi, no leakage by our rule. Two of the three test splits are weaker than they look (D48).

@@ -4,6 +4,7 @@ import difflib
 import hashlib
 import json
 import re
+import subprocess
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from typing import Annotated
@@ -321,8 +322,41 @@ def guard_check(
         raise typer.Exit(1)
 
 
+dataset_app = typer.Typer(no_args_is_help=True, help="The labelled incidents for triage.")
+
+
+@dataset_app.command("build")
+def dataset_build(
+    resume: Annotated[
+        bool, typer.Option("--resume", help="Keep the errors that an earlier build recorded.")
+    ] = False,
+    as_json: JsonOption = False,
+) -> None:
+    """Break five public dbt projects and taxi, and write the dataset. Takes about 30 minutes."""
+    from pipelinedoco.triage import dataset
+
+    with _one_line_errors(RuntimeError, subprocess.TimeoutExpired):
+        result = dataset.build(resume=resume)
+    _show(result, as_json)
+
+
+@dataset_app.command("stats")
+def dataset_stats(as_json: JsonOption = False) -> None:
+    """Count the examples and look for leakage. Exit code 1: a leak, or not the file in git."""
+    from pipelinedoco.triage import dataset
+
+    with _one_line_errors():
+        result = dataset.stats()
+    _show(result, as_json)
+    if not result["matches_dvc"]:
+        typer.echo("dataset.jsonl is not the file that dataset.jsonl.dvc names", err=True)
+    if result["leakage"] or not result["matches_dvc"]:
+        raise typer.Exit(1)
+
+
 def register(app: typer.Typer) -> None:
     """Add this area's commands to the doco app."""
+    app.add_typer(dataset_app, name="dataset")
     app.command()(reset)
     app.command()(run)
     app.command()(inject)

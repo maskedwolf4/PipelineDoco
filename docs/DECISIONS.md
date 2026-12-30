@@ -53,6 +53,7 @@ One entry per choice that someone could reasonably question. Interviewers ask ab
 | D45 | The triage model may read which kind of dbt test failed | Without it, all failed tests look the same. `ARCHITECTURE.md` section 12 names only the kind, the error and the schema diff | Leave it out | Proposed |
 | D46 | MLflow keeps its registry in a local SQLite file, without a server | One user on one machine. A server would cost memory that this machine does not have | An MLflow server in Docker | Proposed |
 | D47 | From 2026-12-30 on, the engineer writes the failing tests in the same step as the code | The owner wants phases 4 and 5 in about two hours. The verifier still judges work that it did not do | A test-writer before every step, as `AGENTS.md` describes | Proposed |
+| D48 | Known limit: `unseen_fault_types` is the test split to trust. `seen` and `unseen_project` mostly measure robustness to noise | Before noise is added, all 40 `seen` and 31 of 39 `unseen_project` examples are near-duplicates of a training error, and there are only 149 distinct texts. `leakage: []` holds only after the noise. 244 of 1,054 examples are rewritten in the style of other engines, from memory and not from real logs. Say this next to every triage score | Drop the near-duplicates, which would leave too few test examples | Proposed |
 
 ## Details
 
