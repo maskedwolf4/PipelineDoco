@@ -95,7 +95,7 @@ Triage can be wrong, so the diagnosis step may change `fix` to `escalate`. It ca
 | API and worker | Accept work and run it in the background | FastAPI, Celery, Redis | 5 |
 | Dashboard | Show incidents, agent steps and results | Next.js, TypeScript | 5 |
 | Streaming input | Feed trip events continuously | Kafka API | 5 |
-| Cloud | Run and monitor all of it | Terraform, AWS ECS Fargate | 5 |
+| Cloud | Run and monitor all of it | Terraform, Google Cloud Run | 5 |
 
 ## 5. Repository layout
 
@@ -297,14 +297,15 @@ The dashboard has three screens: an incident list, an incident page (timeline, e
 
 ## 16. Cloud
 
-AWS, managed with Terraform:
+Google Cloud, managed with Terraform:
 
-- ECS Fargate services for the API, worker and web app, with images in ECR
-- One load balancer: `/api/*` goes to the API, everything else to the web app
-- Secrets Manager values injected into the ECS tasks
+- One Cloud Run service with four containers that talk over localhost, as on a laptop: web app, API, worker and Redis. Images are in Artifact Registry
+- Only the web app can be reached from the internet, over the HTTPS address that Google provides. It forwards `/api/*` to the API
+- One instance at most, because Redis and the visitors' copies of the data live inside it. Without visitors it stops, and the next visitor waits for the start. The jobs are in Postgres, so unfinished ones run again
+- Secret Manager values, given only to the containers that need them
 - Managed Postgres and login from Supabase
 - GitHub Actions: checks on every pull request, the smoke eval on agent changes, then build and deploy from `main`
-- A billing alarm created before anything else
+- A budget alert created before anything else
 
 ## 17. Environments
 
@@ -312,7 +313,8 @@ AWS, managed with Terraform:
 |---|---|---|
 | Warehouse | DuckDB file | Databricks Free Edition |
 | Postgres | Docker | Supabase |
-| Redis, Qdrant | Docker | Containers on ECS |
+| Redis | Docker | Container in the Cloud Run service |
+| Qdrant | Docker | Qdrant Cloud |
 | Kafka | Docker | Optional, see `docs/DECISIONS.md` |
 | LLM | Mock, or live for evals | Live with a daily limit |
 

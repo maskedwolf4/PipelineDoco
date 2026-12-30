@@ -6,7 +6,7 @@
 
 ## Owner tasks
 
-- [ ] Set an AWS billing alarm before the first deployment
+- [ ] Set a Google Cloud budget alert before the first deployment
 - [ ] Create the Supabase project and the GitHub Actions secrets
 - [ ] Run every `terraform apply` and `terraform destroy` yourself, after reading the plan
 - [ ] Ask someone who has not seen the project to try the demo (P5-9)
@@ -23,7 +23,7 @@ Get everything working locally first (steps 1 to 5), then deploy.
 4. Dashboard: incident list, incident page and eval page, with browser tests (P5-6)
 5. Rate limit, daily budget and labeled replay for the public demo (P5-5)
 6. Prometheus metrics and Grafana dashboards
-7. Terraform: network, ECR, ECS services, load balancer, secrets and alarms (P5-7)
+7. Terraform: Cloud Run, Artifact Registry, secrets, budget and alerts (P5-7)
 8. GitHub Actions: checks and smoke eval on pull requests, then build and deploy from `main`
 9. Kafka input as an optional extra (P5-8)
 10. README with the problem, a diagram, the results, the limits and how to run it

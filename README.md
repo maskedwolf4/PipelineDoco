@@ -3,7 +3,7 @@
 A self-healing data pipeline. When a dbt pipeline breaks, or passes with wrong numbers, PipelineDoco finds the cause, tests a fix on copied data and
 prepares a pull request. A person always decides whether to merge it.
 
-> **Status:** runs on a local machine only. The cloud files were validated, but nothing was ever deployed.
+> **Status:** runs on a local machine only. The files for Google Cloud were validated, but nothing was ever deployed.
 > **The evaluation is not finished,** so this page shows no success rates.
 
 ## The problem

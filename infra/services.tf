@@ -1,169 +1,186 @@
 locals {
+  registry = "${var.region}-docker.pkg.dev/${var.project_id}/${google_artifact_registry_repository.images.repository_id}"
+
   settings = merge(
     { LLM_MODE = "mock" }, # live costs money, so it has to be set on purpose
     var.settings,
-    { SUPABASE_URL = var.supabase_url },
+    { SUPABASE_URL = var.supabase_url, REDIS_URL = "redis://127.0.0.1:6379/0" },
   )
 
-  services = {
-    web = {
-      image       = "web"
-      cpu         = 256
-      memory      = 512
-      port        = 3000
-      health_path = "/"
+  # All share one network, as on the laptop. From outside only the port of `web` can be reached.
+  # A probe may come from outside the container, so what has one listens on 0.0.0.0.
+  # With CPU between the requests, less than 1 CPU for a container is not allowed.
+  containers = [
+    {
+      name        = "web"
+      image       = "${local.registry}/web:live"
+      memory      = "512Mi"
       command     = null
-      environment = {}
+      args        = null
+      port        = 3000
+      probe       = null # Cloud Run waits for the port by itself
+      after       = ["api"]
+      environment = { API_URL = "http://127.0.0.1:8000" }
       secrets     = []
-    }
-    api = {
-      image       = "app"
-      cpu         = 256
-      memory      = 512
-      port        = 8000
-      health_path = "/api/health"
-      command     = ["doco", "serve", "--host", "0.0.0.0"]
-      environment = merge(local.settings, {
-        REDIS_URL = "redis://redis.${local.name}.internal:6379/0"
-      })
-      secrets = ["POSTGRES_URL"]
-    }
-    worker = {
-      image       = "app"
-      cpu         = 1024
-      memory      = 3072
-      port        = null
-      health_path = null
+    },
+    {
+      name    = "api"
+      image   = "${local.registry}/app:live"
+      memory  = "1Gi"
+      command = ["doco", "serve", "--host", "0.0.0.0"]
+      args    = null
+      port    = null
+      # Only the port: /api/health is 503 without Postgres, and a new instance would not repair that.
+      probe       = { port = 8000, period = 5, failures = 48 }
+      after       = ["redis"]
+      environment = local.settings
+      secrets     = ["POSTGRES_URL"]
+    },
+    {
+      name  = "worker"
+      image = "${local.registry}/app:live"
+      # Files count as memory here: about 30 MB for each visitor's copy of the data, kept for a day.
+      memory      = "4Gi"
       command     = ["doco", "worker"]
-      environment = merge(local.settings, { REDIS_URL = "redis://127.0.0.1:6379/0" })
+      args        = null
+      port        = null
+      probe       = null
+      after       = ["redis"]
+      environment = local.settings
       secrets = concat(
         ["POSTGRES_URL", "GROQ_API_KEY", "QDRANT_API_KEY"],
         var.langfuse ? ["LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY"] : [],
       )
+    },
+    {
+      # Not saved: if it restarts empty, the worker connects again and sends the unfinished jobs again.
+      name        = "redis"
+      image       = "docker.io/library/redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe" # 7-alpine
+      memory      = "512Mi"
+      command     = null
+      args        = ["redis-server", "--save", "", "--appendonly", "no", "--protected-mode", "no", "--maxmemory", "48mb", "--maxmemory-policy", "noeviction"]
+      port        = null
+      probe       = { port = 6379, period = 1, failures = 30 }
+      after       = []
+      environment = {}
+      secrets     = []
+    },
+  ]
+}
+
+resource "google_artifact_registry_repository" "images" {
+  repository_id = local.name
+  location      = var.region
+  format        = "DOCKER"
+
+  # What is kept wins over what is deleted.
+  cleanup_policies {
+    id     = "keep-the-last-three"
+    action = "KEEP"
+    most_recent_versions {
+      keep_count = 3
     }
   }
-  public_services = { for name, service in local.services : name => service if service.port != null }
-
-  # Not saved: if it restarts empty, the worker connects again and sends the unfinished jobs again.
-  redis = {
-    name         = "redis"
-    image        = "public.ecr.aws/docker/library/redis:7-alpine"
-    essential    = true
-    command      = ["redis-server", "--save", "", "--appendonly", "no", "--protected-mode", "no", "--maxmemory", "48mb", "--maxmemory-policy", "noeviction"]
-    memory       = 64
-    portMappings = [{ containerPort = 6379 }]
-    healthCheck  = { command = ["CMD", "redis-cli", "ping"], interval = 5, retries = 3 }
+  cleanup_policies {
+    id     = "delete-the-others"
+    action = "DELETE"
+    condition {
+      tag_state = "ANY"
+    }
   }
+
+  depends_on = [google_project_service.api]
 }
 
-resource "aws_ecr_repository" "image" {
-  for_each     = toset(["app", "web"])
-  name         = "${local.name}/${each.key}"
-  force_delete = true # `terraform destroy` after the demo leaves nothing that costs money
+resource "google_cloud_run_v2_service" "main" {
+  name                = local.name
+  location            = var.region
+  deletion_protection = false # `terraform destroy` after the demo leaves nothing that costs money
 
-  image_scanning_configuration {
-    scan_on_push = true
-  }
-}
+  template {
+    service_account       = google_service_account.service.email
+    execution_environment = "EXECUTION_ENVIRONMENT_GEN2"
+    timeout               = "900s" # the live events of a repair
 
-resource "aws_ecr_lifecycle_policy" "image" {
-  for_each   = aws_ecr_repository.image
-  repository = each.value.name
-  policy = jsonencode({
-    rules = [{
-      rulePriority = 1
-      description  = "Keep the last three"
-      selection    = { tagStatus = "any", countType = "imageCountMoreThan", countNumber = 3 }
-      action       = { type = "expire" }
-    }]
-  })
-}
+    # Never more: Redis, the clean template and the visitors' copies live inside the instance.
+    scaling {
+      min_instance_count = var.min_instances
+      max_instance_count = 1
+    }
 
-resource "aws_ecs_cluster" "main" {
-  name = local.name
-}
+    dynamic "containers" {
+      for_each = local.containers
+      content {
+        name       = containers.value.name
+        image      = containers.value.image
+        command    = containers.value.command
+        args       = containers.value.args
+        depends_on = containers.value.after
 
-resource "aws_cloudwatch_log_group" "service" {
-  for_each          = local.services
-  name              = "/${local.name}/${each.key}"
-  retention_in_days = 14
-}
+        resources {
+          cpu_idle = false # the worker goes on when no request is open
+          limits   = { cpu = "1", memory = containers.value.memory }
+        }
 
-resource "aws_ecs_task_definition" "service" {
-  for_each                 = local.services
-  family                   = "${local.name}-${each.key}"
-  requires_compatibilities = ["FARGATE"]
-  network_mode             = "awsvpc"
-  cpu                      = each.value.cpu
-  memory                   = each.value.memory
-  # Fetches the image and the secrets. There is no task role: the code itself calls nothing in AWS.
-  execution_role_arn = aws_iam_role.execution[each.key].arn
-
-  container_definitions = jsonencode(concat(
-    [merge(
-      {
-        name      = each.key
-        essential = true
-        # shortcut: one moving tag, so a rollback is a new deploy of an older commit
-        image        = "${aws_ecr_repository.image[each.value.image].repository_url}:live"
-        environment  = [for name, value in each.value.environment : { name = name, value = value }]
-        secrets      = [for name in each.value.secrets : { name = name, valueFrom = aws_secretsmanager_secret.setting[name].arn }]
-        portMappings = each.value.port == null ? [] : [{ containerPort = each.value.port }]
-        dependsOn    = each.key == "worker" ? [{ containerName = "redis", condition = "HEALTHY" }] : []
-        logConfiguration = {
-          logDriver = "awslogs"
-          options = {
-            awslogs-group         = aws_cloudwatch_log_group.service[each.key].name
-            awslogs-region        = var.region
-            awslogs-stream-prefix = each.key
+        dynamic "ports" {
+          for_each = containers.value.port == null ? [] : [containers.value.port]
+          content {
+            container_port = ports.value
           }
         }
-      },
-      each.value.command == null ? {} : { command = each.value.command },
-    )],
-    each.key == "worker" ? [local.redis] : [],
-  ))
+
+        dynamic "startup_probe" {
+          for_each = containers.value.probe == null ? [] : [containers.value.probe]
+          content {
+            period_seconds    = startup_probe.value.period
+            failure_threshold = startup_probe.value.failures
+            timeout_seconds   = 1
+            tcp_socket {
+              port = startup_probe.value.port
+            }
+          }
+        }
+
+        dynamic "env" {
+          for_each = containers.value.environment
+          content {
+            name  = env.key
+            value = env.value
+          }
+        }
+
+        dynamic "env" {
+          for_each = containers.value.secrets
+          content {
+            name = env.value
+            value_source {
+              secret_key_ref {
+                secret  = google_secret_manager_secret.setting[env.value].secret_id
+                version = "latest"
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  lifecycle {
+    # deploy.yml puts newer images there. The order is the one of local.containers.
+    ignore_changes = [
+      template[0].containers[0].image,
+      template[0].containers[1].image,
+      template[0].containers[2].image,
+    ]
+  }
+
+  depends_on = [google_project_service.api, google_secret_manager_secret_iam_member.service]
 }
 
-resource "aws_ecs_service" "service" {
-  for_each        = local.services
-  name            = each.key
-  cluster         = aws_ecs_cluster.main.id
-  task_definition = aws_ecs_task_definition.service[each.key].arn
-  desired_count   = 1
-  launch_type     = "FARGATE"
-
-  # One worker at a time: the old Redis goes away before the new one takes its name.
-  deployment_minimum_healthy_percent = each.key == "worker" ? 0 : 100
-  deployment_maximum_percent         = each.key == "worker" ? 100 : 200
-  health_check_grace_period_seconds  = each.value.port == null ? null : 120
-
-  deployment_circuit_breaker {
-    enable   = true
-    rollback = true
-  }
-
-  network_configuration {
-    subnets          = aws_subnet.public[*].id
-    security_groups  = [aws_security_group.service[each.key].id]
-    assign_public_ip = true # the way out without a NAT gateway
-  }
-
-  dynamic "load_balancer" {
-    for_each = each.value.port == null ? [] : [each.value.port]
-    content {
-      target_group_arn = aws_lb_target_group.service[each.key].arn
-      container_name   = each.key
-      container_port   = load_balancer.value
-    }
-  }
-
-  dynamic "service_registries" {
-    for_each = each.key == "worker" ? [aws_service_discovery_service.redis.arn] : []
-    content {
-      registry_arn = service_registries.value
-    }
-  }
-
-  depends_on = [aws_lb_listener.https, aws_lb_listener_rule.api, aws_iam_role_policy.execution]
+# Everybody may call it: the API checks the logins itself.
+resource "google_cloud_run_v2_service_iam_member" "public" {
+  name     = google_cloud_run_v2_service.main.name
+  location = var.region
+  role     = "roles/run.invoker"
+  member   = "allUsers"
 }

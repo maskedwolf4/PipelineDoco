@@ -1,0 +1,18 @@
+# Copy to terraform.tfvars, which git ignores. No secret belongs in it.
+project_id        = "my-project-id"
+billing_account   = "000000-000000-000000"
+alert_email       = "me@example.com"
+supabase_url      = "https://my-project.supabase.co"
+github_repository = "owner/name"
+
+# When the billing account is not in USD: what one dollar costs in its currency
+# currency_per_usd = 1
+
+# Names from .env.example. The keys go to Secret Manager.
+settings = {
+  LLM_MODE                         = "mock" # live costs money
+  LLM_PRIMARY_MODEL                = ""
+  LLM_PRIMARY_INPUT_USD_PER_MTOK   = ""
+  LLM_PRIMARY_OUTPUT_USD_PER_MTOK  = ""
+  QDRANT_URL                       = "https://my-cluster.example"
+}

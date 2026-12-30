@@ -1,6 +1,16 @@
+variable "project_id" {
+  description = "An existing project with billing, only for this."
+  type        = string
+}
+
 variable "region" {
   type    = string
-  default = "us-east-1"
+  default = "us-central1"
+}
+
+variable "billing_account" {
+  description = "The ID of the billing account, such as 012345-6789AB-CDEF01."
+  type        = string
 }
 
 variable "alert_email" {
@@ -11,12 +21,13 @@ variable "alert_email" {
 variable "monthly_budget_usd" {
   description = "Alerts at half of it, and when the forecast is above it. It stops nothing."
   type        = number
-  default     = 50
+  default     = 20
 }
 
-variable "certificate_arn" {
-  description = "An issued ACM certificate for the domain, in the same region."
-  type        = string
+variable "currency_per_usd" {
+  description = "What one dollar costs in the currency of the billing account, roughly. 1 when that is USD."
+  type        = number
+  default     = 1
 }
 
 variable "supabase_url" {
@@ -36,7 +47,7 @@ variable "settings" {
 
   validation {
     condition     = !anytrue([for name in keys(var.settings) : can(regex("KEY|TOKEN|SECRET|PASSWORD|POSTGRES", name))])
-    error_message = "A secret does not belong here: it would be stored in the state. Set its value in Secrets Manager."
+    error_message = "A secret does not belong here: it would be stored in the state. Set its value in Secret Manager."
   }
 }
 
@@ -46,12 +57,23 @@ variable "langfuse" {
   default     = false
 }
 
-variable "github_oidc_subject" {
-  description = "The `sub` claim that may deploy: the production environment of this repository, in the form its settings show, such as repo:<owner>/<name>:environment:production."
+variable "min_instances" {
+  description = "0: it stops without visitors, and the next one waits for the start. 1: always on, and paid for all the time."
+  type        = number
+  default     = 0
+
+  validation {
+    condition     = contains([0, 1], var.min_instances)
+    error_message = "0 or 1: there is never more than one instance."
+  }
+}
+
+variable "github_repository" {
+  description = "The repository whose production environment may deploy, as <owner>/<name>, written exactly as on GitHub."
   type        = string
 
   validation {
-    condition     = endswith(var.github_oidc_subject, ":environment:production") && !strcontains(var.github_oidc_subject, "*")
-    error_message = "Only the production environment of one repository may deploy."
+    condition     = can(regex("^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$", var.github_repository))
+    error_message = "Only one repository may deploy: use <owner>/<name>."
   }
 }

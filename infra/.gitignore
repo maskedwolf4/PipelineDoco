@@ -1,0 +1,5 @@
+# Next to the state and .terraform/, which the .gitignore of the project names.
+*.tfvars
+*.tfvars.json
+*plan
+*.plan

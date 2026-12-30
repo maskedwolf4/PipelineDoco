@@ -2,11 +2,13 @@ name: deploy
 
 # Started by hand. It does nothing until the owner sets DEPLOY_ENABLED to true, and the
 # environment `production` has to have a required reviewer.
+# The first run comes before the service exists: it only pushes the images. Then the owner
+# applies infra/ and sets BASE_URL, and from then on a run also updates the service.
 on: workflow_dispatch
 
 permissions:
   contents: read
-  id-token: write # signs in to AWS with a token of this run, so no AWS key is stored
+  id-token: write # signs in to Google Cloud with a token of this run, so no key is stored
 
 concurrency: deploy
 
@@ -17,32 +19,45 @@ jobs:
     timeout-minutes: 60
     environment: production
     env:
-      REGION: ${{ vars.AWS_REGION }}
-      REGISTRY: ${{ vars.ECR_REGISTRY }} # <account>.dkr.ecr.<region>.amazonaws.com
+      REGISTRY: ${{ vars.GCP_REGISTRY }} # <region>-docker.pkg.dev/<project>/pipelinedoco
+      REGION: ${{ vars.GCP_REGION }}
+      PROJECT: ${{ vars.GCP_PROJECT_ID }}
       BASE_URL: ${{ vars.BASE_URL }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false # .git goes into the image
           fetch-depth: 0
-      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+      - uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
         with:
-          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE }}
-          aws-region: ${{ vars.AWS_REGION }}
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_ACCOUNT }}
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
       - name: Build and push the images
+        id: images
         run: |
-          aws ecr get-login-password --region "$REGION" |
-            docker login --username AWS --password-stdin "$REGISTRY"
-          docker build -f infra/api.Dockerfile -t "$REGISTRY/pipelinedoco/app:live" .
-          docker build -f web/Dockerfile -t "$REGISTRY/pipelinedoco/web:live" .
-          docker push "$REGISTRY/pipelinedoco/app:live"
-          docker push "$REGISTRY/pipelinedoco/web:live"
-      - name: Restart the services with the new images
-        run: |
-          for service in worker api web; do
-            aws ecs update-service --cluster pipelinedoco --service "$service" \
-              --force-new-deployment --query service.serviceName --output text
+          gcloud auth configure-docker "$REGION-docker.pkg.dev" --quiet
+          # Without provenance a push is one version, and the registry keeps the last three.
+          docker build --provenance=false -f infra/api.Dockerfile -t "$REGISTRY/app:live" .
+          docker build --provenance=false -f web/Dockerfile -t "$REGISTRY/web:live" .
+          for name in app web; do
+            docker push "$REGISTRY/$name:live"
+            digest=$(docker inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$REGISTRY/$name:live" | grep -m1 "^$REGISTRY/$name@sha256:")
+            echo "$name=$digest" >> "$GITHUB_OUTPUT"
           done
-          aws ecs wait services-stable --cluster pipelinedoco --services worker api web
+      - name: Say that this was only the first half
+        if: vars.BASE_URL == ''
+        run: echo "::notice::The images are pushed. Nothing was deployed, because BASE_URL is not set. Apply infra/, then set it."
+      - name: Give the service the new images
+        if: vars.BASE_URL != ''
+        env:
+          APP: ${{ steps.images.outputs.app }}
+          WEB: ${{ steps.images.outputs.web }}
+        run: |
+          gcloud run services update pipelinedoco --project "$PROJECT" --region "$REGION" --quiet \
+            --container web --image "$WEB" \
+            --container api --image "$APP" \
+            --container worker --image "$APP"
       - name: Ask the API whether it is well
-        run: curl --fail --silent --show-error --max-time 20 "$BASE_URL/api/health"
+        if: vars.BASE_URL != ''
+        run: curl --fail --silent --show-error --retry 5 --retry-all-errors --max-time 60 "$BASE_URL/api/health"

@@ -73,7 +73,7 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           # The same folders as AGENT_PATHS in evaluation/report.py, and the libraries.
-          if git diff --quiet "$BASE...HEAD" -- src/pipelinedoco/agent src/pipelinedoco/mcp_server src/pipelinedoco/knowledge src/pipelinedoco/sandbox src/pipelinedoco/detector src/pipelinedoco/faults src/pipelinedoco/core src/pipelinedoco/adapters src/pipelinedoco/triage src/pipelinedoco/evaluation/__init__.py src/pipelinedoco/pipeline.py pipeline knowledge evals/golden/fault_catalog.toml uv.lock; then
+          if git diff --quiet "$BASE...HEAD" -- src/pipelinedoco/agent src/pipelinedoco/mcp_server src/pipelinedoco/knowledge src/pipelinedoco/sandbox src/pipelinedoco/detector src/pipelinedoco/drift src/pipelinedoco/faults src/pipelinedoco/core src/pipelinedoco/adapters src/pipelinedoco/triage src/pipelinedoco/evaluation/__init__.py src/pipelinedoco/pipeline.py pipeline knowledge evals/golden/fault_catalog.toml uv.lock; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
           else
             echo "changed=true" >> "$GITHUB_OUTPUT"

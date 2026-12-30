@@ -1,115 +1,95 @@
 # Created empty. The owner sets each value outside Terraform, so none is in the code or the state.
-resource "aws_secretsmanager_secret" "setting" {
-  for_each                = toset(flatten([for service in local.services : service.secrets]))
-  name                    = "${local.name}/${each.key}"
-  recovery_window_in_days = 0 # so that the name is free again after `terraform destroy`
+resource "google_secret_manager_secret" "setting" {
+  for_each  = toset(flatten(local.containers[*].secrets))
+  secret_id = "${local.name}-${each.key}"
+
+  replication {
+    auto {}
+  }
+
+  depends_on = [google_project_service.api]
 }
 
-# --- One role for each service, which reads the secrets of that service only
+# --- The account of the service. It may read these secrets, and has no other role.
 
-data "aws_iam_policy_document" "ecs" {
-  statement {
-    actions = ["sts:AssumeRole"]
-    principals {
-      type        = "Service"
-      identifiers = ["ecs-tasks.amazonaws.com"]
-    }
-    condition {
-      test     = "StringEquals"
-      variable = "aws:SourceAccount"
-      values   = [data.aws_caller_identity.current.account_id]
-    }
+resource "google_service_account" "service" {
+  account_id   = "${local.name}-service"
+  display_name = "PipelineDoco, the running service"
+  depends_on   = [google_project_service.api]
+}
+
+resource "google_secret_manager_secret_iam_member" "service" {
+  for_each  = google_secret_manager_secret.setting
+  secret_id = each.value.secret_id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${google_service_account.service.email}"
+}
+
+# --- deploy.yml signs in with a token of GitHub, so no key is stored there
+
+# Google keeps the names of a deleted pool and provider for 30 days. To apply again after a
+# `terraform destroy`, undelete both with gcloud and import them.
+resource "google_iam_workload_identity_pool" "github" {
+  workload_identity_pool_id = "${local.name}-github"
+  depends_on                = [google_project_service.api]
+}
+
+resource "google_iam_workload_identity_pool_provider" "github" {
+  workload_identity_pool_id          = google_iam_workload_identity_pool.github.workload_identity_pool_id
+  workload_identity_pool_provider_id = "github"
+  attribute_mapping = {
+    "google.subject"       = "assertion.sub"
+    "attribute.repository" = "assertion.repository"
+  }
+  attribute_condition = "assertion.repository == '${var.github_repository}' && assertion.environment == 'production' && assertion.ref == 'refs/heads/main'"
+
+  oidc {
+    issuer_uri = "https://token.actions.githubusercontent.com"
   }
 }
 
-resource "aws_iam_role" "execution" {
-  for_each           = local.services
-  name               = "${local.name}-${each.key}-execution"
-  assume_role_policy = data.aws_iam_policy_document.ecs.json
+resource "google_service_account" "deploy" {
+  account_id   = "${local.name}-deploy"
+  display_name = "PipelineDoco, deploy.yml on GitHub"
+  depends_on   = [google_project_service.api]
 }
 
-resource "aws_iam_role_policy" "execution" {
-  for_each = local.services
-  name     = "start"
-  role     = aws_iam_role.execution[each.key].id
-  policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = concat(
-      [
-        { Effect = "Allow", Action = "ecr:GetAuthorizationToken", Resource = "*" },
-        {
-          Effect   = "Allow"
-          Action   = ["ecr:BatchCheckLayerAvailability", "ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer"]
-          Resource = aws_ecr_repository.image[each.value.image].arn
-        },
-        {
-          Effect   = "Allow"
-          Action   = ["logs:CreateLogStream", "logs:PutLogEvents"]
-          Resource = "${aws_cloudwatch_log_group.service[each.key].arn}:*"
-        },
-      ],
-      [for name in each.value.secrets : {
-        Effect   = "Allow"
-        Action   = "secretsmanager:GetSecretValue"
-        Resource = aws_secretsmanager_secret.setting[name].arn
-      }],
-    )
-  })
+resource "google_service_account_iam_member" "github" {
+  service_account_id = google_service_account.deploy.name
+  role               = "roles/iam.workloadIdentityUser"
+  member             = "principalSet://iam.googleapis.com/${google_iam_workload_identity_pool.github.name}/attribute.repository/${var.github_repository}"
 }
 
-# --- deploy.yml signs in with a token of GitHub, so no AWS key is stored there
+# --- It can push images and give the service a new one. It cannot read a secret or delete anything.
 
-resource "aws_iam_openid_connect_provider" "github" {
-  url            = "https://token.actions.githubusercontent.com"
-  client_id_list = ["sts.amazonaws.com"]
+resource "google_artifact_registry_repository_iam_member" "deploy" {
+  repository = google_artifact_registry_repository.images.name
+  location   = var.region
+  role       = "roles/artifactregistry.writer"
+  member     = "serviceAccount:${google_service_account.deploy.email}"
 }
 
-data "aws_iam_policy_document" "github" {
-  statement {
-    actions = ["sts:AssumeRoleWithWebIdentity"]
-    principals {
-      type        = "Federated"
-      identifiers = [aws_iam_openid_connect_provider.github.arn]
-    }
-    condition {
-      test     = "StringEquals"
-      variable = "token.actions.githubusercontent.com:aud"
-      values   = ["sts.amazonaws.com"]
-    }
-    condition {
-      test     = "StringEquals"
-      variable = "token.actions.githubusercontent.com:sub"
-      values   = [var.github_oidc_subject]
-    }
-  }
+# roles/run.developer could also delete the service and open a shell in it.
+resource "google_project_iam_custom_role" "deploy" {
+  role_id = "${local.name}Deploy"
+  title   = "PipelineDoco deploy"
+  permissions = [
+    "run.configurations.get", "run.operations.get", "run.revisions.get", "run.revisions.list",
+    "run.routes.get", "run.services.get", "run.services.update",
+  ]
+  depends_on = [google_project_service.api]
 }
 
-resource "aws_iam_role" "deploy" {
-  name               = "${local.name}-deploy"
-  assume_role_policy = data.aws_iam_policy_document.github.json
+resource "google_cloud_run_v2_service_iam_member" "deploy" {
+  name     = google_cloud_run_v2_service.main.name
+  location = var.region
+  role     = google_project_iam_custom_role.deploy.id
+  member   = "serviceAccount:${google_service_account.deploy.email}"
 }
 
-# It can push images and restart the services. It cannot change them, or read a secret.
-resource "aws_iam_role_policy" "deploy" {
-  name = "deploy"
-  role = aws_iam_role.deploy.id
-  policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [
-      { Effect = "Allow", Action = "ecr:GetAuthorizationToken", Resource = "*" },
-      {
-        Effect = "Allow"
-        Action = [
-          "ecr:BatchCheckLayerAvailability", "ecr:BatchGetImage", "ecr:CompleteLayerUpload",
-          "ecr:GetDownloadUrlForLayer", "ecr:InitiateLayerUpload", "ecr:PutImage", "ecr:UploadLayerPart",
-        ]
-        Resource = [for repository in aws_ecr_repository.image : repository.arn]
-      },
-      {
-        Effect   = "Allow"
-        Action   = ["ecs:DescribeServices", "ecs:UpdateService"]
-        Resource = [for service in aws_ecs_service.service : service.arn]
-      },
-    ]
-  })
+# Cloud Run asks for this before it starts a new version as that account.
+resource "google_service_account_iam_member" "deploy_as_service" {
+  service_account_id = google_service_account.service.name
+  role               = "roles/iam.serviceAccountUser"
+  member             = "serviceAccount:${google_service_account.deploy.email}"
 }

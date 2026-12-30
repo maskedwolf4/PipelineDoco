@@ -343,26 +343,7 @@ Basis: agents write about 1,000 tokens in 7 s, so commands, downloads and lookin
 
 - **P5-9:** on the local address, someone sits at this laptop, opens `http://127.0.0.1:3000` and gets no help. Note where they hesitate.
 - **P5-10:** run one public benchmark, and record command, date and score.
-- **Deployment checklist:**
-  1. Domain and certificate. Without HTTPS, login tokens travel in the open.
-  2. Supabase project with ES256 signing keys.
-  3. Web login button (question 1).
-  4. `terraform init`, then apply the budget alone: `-target=aws_budgets_budget.monthly`.
-  5. Read `terraform plan`, then apply.
-  6. Set secret values from a file, not on the command line: `POSTGRES_URL`, `GROQ_API_KEY`, `QDRANT_API_KEY`, and the Langfuse keys if used.
-  7. Build and push images, then `doco kb load` against the hosted Qdrant.
-  8. Set `BASE_URL`, and run P5-1 and P5-2.
-  9. `terraform destroy` after the demo.
-- **Cost drivers a month** (us-east-1, running all the time; Fargate prices checked, the rest from memory, so check them):
-
-| Item | About |
-|---|---|
-| Worker, 1 CPU and 3 GB | $40 |
-| Public IPv4 addresses, about 5 | $18 |
-| Load balancer | $17 plus traffic |
-| API and web, 0.25 CPU and 0.5 GB each | $18 |
-| Secrets, logs and images | $5 |
-| **Total** | **about $100**, without the model |
+- **Deployment and cost:** `docs/DEPLOY.md`. The cloud part of this plan describes AWS and was replaced by Google Cloud on 2026-12-30 (D52).
 
 ## 9. Risks
 

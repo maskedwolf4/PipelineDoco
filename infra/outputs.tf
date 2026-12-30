@@ -1,13 +1,15 @@
-output "load_balancer" {
-  description = "Point the domain of the certificate at this name."
-  value       = aws_lb.main.dns_name
+output "address" {
+  description = "Of the web app. Also for the repository variable BASE_URL, but only after the service exists."
+  value       = google_cloud_run_v2_service.main.uri
 }
 
-output "deploy_role" {
-  description = "For the repository variable AWS_DEPLOY_ROLE."
-  value       = aws_iam_role.deploy.arn
-}
-
-output "registry" {
-  value = { for name, repository in aws_ecr_repository.image : name => repository.repository_url }
+output "github_variables" {
+  description = "For the repository variables on GitHub. DEPLOY_ENABLED belongs there too: the environment is read too late for it."
+  value = {
+    GCP_PROJECT_ID                 = var.project_id
+    GCP_REGION                     = var.region
+    GCP_REGISTRY                   = local.registry
+    GCP_DEPLOY_ACCOUNT             = google_service_account.deploy.email
+    GCP_WORKLOAD_IDENTITY_PROVIDER = google_iam_workload_identity_pool_provider.github.name
+  }
 }

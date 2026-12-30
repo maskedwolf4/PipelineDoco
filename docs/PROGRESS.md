@@ -5,14 +5,15 @@ Only the lead agent updates this file, after every pass, so a new session can co
 ## Now
 
 - **Phase:** 3, 4 and 5 together (D43)
-- **Branch:** `phase-5`, created from `phase-4` on 2026-12-30 at 9f749f8. Some phase 5 code is on `phase-4` too, because both phases were built side by side
+- **Branch:** `gcp`, created from `main` on 2026-12-30. The owner merged phases 3 to 5 into `main` and pushed it at f996dbe
+- **Now:** the cloud part moved from AWS to Google Cloud (D52). The owner wants to deploy on 2026-12-31, with `docs/DEPLOY.md`. Open before a public demo: a login page for Supabase
 - **Wave:** parts A to D of the list below are done. All results are dev set only
 - **Blocker:** none
 - **Next step:** the owner hands over new cases. They are fixed together with the verifier's findings below. After any change to the agent, both selected reports are outdated, and phases 4 and 5 need their checks and the verifier again
 - **Failed tries:** 0
 - **Verifier's findings to fix,** together with the owner's new cases:
   1. `triage.choose`: when the champion says `escalate` but is unsure, and the language model fails too, the result is `fix`. It should stay `escalate`
-  2. `checks.yml`: the list of agent folders lacks `src/pipelinedoco/drift`
+  2. Done on `gcp`: `checks.yml` lacked `src/pipelinedoco/drift`
   3. `web/app/evals/page.tsx`: shows "100%" for 5 of 5 without the "too few" sentence for the selected set
   4. `triage-eval report` does not carry the warning of D48. The file is frozen, so changing it means scoring again
 - **Failed tries:** 0
@@ -110,3 +111,4 @@ One line per finished case: date, case, commit and what was learned.
 - 2026-12-30, verification: phase 4 FINAL, phase 5 FINAL once P5-2 passes. The verifier's attacks on logins, other users' incidents, `/metrics` and secrets all failed. Four findings can wait and are listed above.
 - 2026-12-30, P5-2 passes live, so the verifier's condition for phase 5 is met.
 - 2026-12-30, selected evaluation without documents: same counts as with them. 13 cases show no effect of the knowledge base, neither that it helps nor that it does not. F02-3 failed on 2026-12-29 and is repaired in both runs now, without documents on the second attempt.
+- 2026-12-30, the owner merged phase 5 into `main` and changed the cloud from AWS to Google Cloud. P5-7 passes again, and 6 Terraform tests with a fake provider. Both Docker images build for the first time. The four containers worked together on the laptop with mock replies. Nothing is deployed.
