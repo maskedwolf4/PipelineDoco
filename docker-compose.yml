@@ -67,6 +67,41 @@ services:
       - "127.0.0.1:9092:9092"
     mem_limit: 384m
 
+  # Docker Desktop passes host.docker.internal on to the 127.0.0.1 of this machine, where the API
+  # listens. shortcut: a plain Docker engine does not, there both need `network_mode: host`
+  prometheus:
+    image: prom/prometheus:v3.17.0
+    profiles: [monitoring]
+    ports:
+      - "127.0.0.1:9090:9090"
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=7d
+    volumes:
+      - ./infra/monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    mem_limit: 128m
+
+  grafana:
+    image: grafana/grafana:13.0.16
+    profiles: [monitoring]
+    ports:
+      - "127.0.0.1:3001:3000"
+    environment:
+      # Everyone on this machine may look, and nobody can sign in to change anything.
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      GF_AUTH_BASIC_ENABLED: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+    volumes:
+      - ./infra/monitoring/datasource.yml:/etc/grafana/provisioning/datasources/doco.yml:ro
+      - ./infra/monitoring/dashboards.yml:/etc/grafana/provisioning/dashboards/doco.yml:ro
+      - ./infra/monitoring/dashboard.json:/etc/grafana/dashboards/doco.json:ro
+    mem_limit: 256m
+
 volumes:
   postgres_data:
   qdrant_data:

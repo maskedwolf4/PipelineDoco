@@ -1,0 +1,48 @@
+name: deploy
+
+# Started by hand. It does nothing until the owner sets DEPLOY_ENABLED to true, and the
+# environment `production` has to have a required reviewer.
+on: workflow_dispatch
+
+permissions:
+  contents: read
+  id-token: write # signs in to AWS with a token of this run, so no AWS key is stored
+
+concurrency: deploy
+
+jobs:
+  deploy:
+    if: vars.DEPLOY_ENABLED == 'true' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    environment: production
+    env:
+      REGION: ${{ vars.AWS_REGION }}
+      REGISTRY: ${{ vars.ECR_REGISTRY }} # <account>.dkr.ecr.<region>.amazonaws.com
+      BASE_URL: ${{ vars.BASE_URL }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false # .git goes into the image
+          fetch-depth: 0
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - name: Build and push the images
+        run: |
+          aws ecr get-login-password --region "$REGION" |
+            docker login --username AWS --password-stdin "$REGISTRY"
+          docker build -f infra/api.Dockerfile -t "$REGISTRY/pipelinedoco/app:live" .
+          docker build -f web/Dockerfile -t "$REGISTRY/pipelinedoco/web:live" .
+          docker push "$REGISTRY/pipelinedoco/app:live"
+          docker push "$REGISTRY/pipelinedoco/web:live"
+      - name: Restart the services with the new images
+        run: |
+          for service in worker api web; do
+            aws ecs update-service --cluster pipelinedoco --service "$service" \
+              --force-new-deployment --query service.serviceName --output text
+          done
+          aws ecs wait services-stable --cluster pipelinedoco --services worker api web
+      - name: Ask the API whether it is well
+        run: curl --fail --silent --show-error --max-time 20 "$BASE_URL/api/health"

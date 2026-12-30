@@ -59,7 +59,7 @@ Only you can do these. The lead adds to this list as work goes on. Results so fa
   - `evals/retrieval_questions.toml` (50 questions). About 12 of them share many words with their answer, which makes them easy.
 - **Decisions D16 to D19** in `docs/DECISIONS.md` are `Proposed`. Look hardest at D18: no test checks that taxi zones are unique,
   because the fault catalog defines F06 as silent.
-- **Decisions D20 to D48** are `Proposed` too, apart from D34 and D43. Look hardest at these:
+- **Decisions D20 to D51** are `Proposed` too, apart from D34 and D43. Look hardest at these:
   - D21: a patch may only change existing `.sql` models. This is stricter than `ARCHITECTURE.md` section 9.
   - D27, D29 and D32: what the automatic checks cannot catch. When you review a pull request, look for results written in as numbers,
     conditions on a date or on chance, new or retyped columns, and text that does not belong there. Also look at the source column

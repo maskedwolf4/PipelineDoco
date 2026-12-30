@@ -39,7 +39,7 @@ from pipelinedoco.core.contracts import (
 )
 from pipelinedoco.core.policies.text import mask
 from pipelinedoco.entrypoints import worker
-from pipelinedoco.entrypoints.api import auth
+from pipelinedoco.entrypoints.api import auth, metrics
 from pipelinedoco.entrypoints.api.auth import User
 from pipelinedoco.evaluation import report
 
@@ -52,6 +52,8 @@ QUIET_SECONDS = 10.0  # after that a comment shows that the connection still liv
 
 logger = logging.getLogger("uvicorn.error")
 app = FastAPI(title="PipelineDoco", openapi_url=None)
+app.add_middleware(metrics.Latency)
+app.include_router(metrics.router)
 
 
 def clean(value: Any) -> Any:
@@ -272,8 +274,8 @@ def metrics_summary(user: User) -> list[EvalSummary]:
 
 
 def protected_routes() -> list[tuple[str, str]]:
-    """Method and path of everything that needs a login: all but these two."""
-    public = ("/api/health", "/api/dev/token")
+    """Method and path of everything that needs a login: all but these three."""
+    public = ("/api/health", "/api/dev/token", "/metrics")
     return [
         (method, route.path)
         for route in app.routes

@@ -1,0 +1,32 @@
+# Nothing gets into an image unless it is named here. So .env, .doco/, data/ and mlruns/ stay out.
+*
+!.git
+!evals/reports
+!evals/retrieval_questions.toml
+!knowledge
+!pipeline
+!src
+!web
+!pyproject.toml
+!uv.lock
+
+# These may hold a login, or paths of this machine.
+.git/config
+.git/config.worktree
+.git/hooks
+.git/logs
+.git/worktrees
+
+**/.env*
+**/.next
+**/__pycache__
+**/node_modules
+**/*.duckdb*
+**/*.pem
+**/*.tsbuildinfo
+pipeline/dbt_packages
+pipeline/logs
+pipeline/target
+web/playwright-report
+web/test-results
+web/tests
