@@ -6,13 +6,11 @@ Only the lead agent updates this file, after every pass, so a new session can co
 
 - **Phase:** 3, 4 and 5 together (D43)
 - **Branch:** `phase-5`, created from `phase-4` on 2026-12-30 at 9f749f8. Some phase 5 code is on `phase-4` too, because both phases were built side by side
-- **Wave:** part C, everything that needs the model. The code is frozen at 1c882a6, apart from saved results and docs
-- **Blocker:** Groq's daily limit, reached on 2026-12-30 at 10:08. The new key belongs to the same organization, so yesterday's use counts too. By Groq's error message, room comes back steadily, about 8,300 tokens an hour
-- **Open:** P5-2 (about 6,000 tokens), then the selected run without RAG (about 53,000), then `compare`, then the verifier's last word. Commands:
-  `make app` with `LLM_MODE=live` and `BASE_URL=http://127.0.0.1:8000 make phase-check PHASE=5 CASE=P5-2`;
-  `LLM_MODE=live uv run doco eval --split selected --no-rag`; `uv run doco eval compare --a rag --b no-rag --split selected --json`
-- **Do not** change anything under the agent paths before `compare`, or both runs are outdated
-- **Verifier's findings to fix after `compare`,** together with the owner's new cases:
+- **Wave:** parts A to D of the list below are done. All results are dev set only
+- **Blocker:** none
+- **Next step:** the owner hands over new cases. They are fixed together with the verifier's findings below. After any change to the agent, both selected reports are outdated, and phases 4 and 5 need their checks and the verifier again
+- **Failed tries:** 0
+- **Verifier's findings to fix,** together with the owner's new cases:
   1. `triage.choose`: when the champion says `escalate` but is unsure, and the language model fails too, the result is `fix`. It should stay `escalate`
   2. `checks.yml`: the list of agent folders lacks `src/pipelinedoco/drift`
   3. `web/app/evals/page.tsx`: shows "100%" for 5 of 5 without the "too few" sentence for the selected set
@@ -57,7 +55,7 @@ about 71 requests and 186,000 of 200,000 tokens. Tell the owner before it starts
 | 2. An agent that fixes one failure | Final, code at d3caa64 | FINAL, 2026-12-28, lowest score 8 | |
 | 3. RAG, evals and guardrails | Built, NOT FINAL: P3-7 has 22 of 37 cases, P3-8 is open | GO for the full run, 2026-12-29 | |
 | 4. Fine-tuning and MLOps | Final, code at 1c882a6. Each blocking case was run on its own, not in one `make phase-check PHASE=4`, to save Groq tokens | FINAL, 2026-12-30, lowest score 8 | |
-| 5. Ship it | Code done, local only. All blocking cases pass except P5-2, which waits for Groq's daily limit | FINAL once P5-2 passes, 2026-12-30, lowest blocking score 8 | |
+| 5. Ship it | Final for the local address, code at 1c882a6. Never deployed. Each case was run on its own, not in one `make phase-check PHASE=5` | FINAL on the condition that P5-2 passes, 2026-12-30, lowest blocking score 8. P5-2 passed at 10:54 | |
 
 ## Eval rounds
 
@@ -66,6 +64,7 @@ Record every round, including the ones that did not help. Always write counts.
 | Date | Commit | Split | Variant | Fix rate | Wrong-fix rate | Cost per incident | What changed |
 |---|---|---|---|---|---|---|---|
 | 2026-12-30 | 1c882a6 | selected, 13 dev cases | rag | 5 of 5 | 0 of 5 | $0.0016 | First run on the combined code. Triage 12 of 12, silent errors 3 of 3, false alarms 0 of 1. Too small for a rate. 6 of the 13 cases also ran on 2026-12-29. See D36 |
+| 2026-12-30 | 0920377, same agent code | selected, 13 dev cases | no-rag | 5 of 5 | 0 of 5 | $0.0017 | Only the documents were left out. All counts are the same. F02-3 needed 2 attempts instead of 1 |
 
 ## Log
 
@@ -109,3 +108,5 @@ One line per finished case: date, case, commit and what was learned.
 - 2026-12-30, the language model scored on the frozen triage test: 27 of 40, 28 of 39, 17 of 40. The fine-tuned model is the final champion (1c882a6). P4-2, P4-3 and P4-4 pass.
 - 2026-12-30, live: P2-2, P2-3, P2-6 and P4-7 pass on the first try. P5-5 passes without a model call.
 - 2026-12-30, verification: phase 4 FINAL, phase 5 FINAL once P5-2 passes. The verifier's attacks on logins, other users' incidents, `/metrics` and secrets all failed. Four findings can wait and are listed above.
+- 2026-12-30, P5-2 passes live, so the verifier's condition for phase 5 is met.
+- 2026-12-30, selected evaluation without documents: same counts as with them. 13 cases show no effect of the knowledge base, neither that it helps nor that it does not. F02-3 failed on 2026-12-29 and is repaired in both runs now, without documents on the second attempt.

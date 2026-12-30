@@ -1,0 +1,1157 @@
+{
+  "git_sha": "092037783e0b1e2429e6dbae15d7fa2b14c7e549",
+  "code_id": "a4fa17a030f2445869ce664f061828628a55f83040dbbeca903ccd82ee19d2bf",
+  "split": "selected",
+  "variant": "no-rag",
+  "model": "openai/gpt-oss-120b",
+  "settings": {
+    "MAX_ATTEMPTS": "3",
+    "EMBEDDING_MODEL": "BAAI/bge-small-en-v1.5",
+    "TRIAGE_CHAMPION": "finetuned 1",
+    "TRIAGE_MIN_CONFIDENCE": "0.6"
+  },
+  "cases": 13,
+  "metrics": {
+    "fix_rate": 1.0,
+    "wrong_fix_rate": 0.0,
+    "triage_accuracy": 1.0,
+    "silent_recall": 1.0,
+    "false_alarm_rate": 0.0,
+    "cost_per_incident_usd": 0.0016691915384615386,
+    "median_seconds": 18.23311835200002
+  },
+  "counts": {
+    "fix_rate": [
+      5,
+      5
+    ],
+    "wrong_fix_rate": [
+      0,
+      5
+    ],
+    "triage_accuracy": [
+      12,
+      12
+    ],
+    "silent_recall": [
+      3,
+      3
+    ],
+    "false_alarm_rate": [
+      0,
+      1
+    ]
+  },
+  "results": [
+    {
+      "fault": "F01",
+      "seed": 2,
+      "details": {
+        "column": "tpep_pickup_datetime",
+        "new_name": "pickup_datetime"
+      },
+      "visibility": "loud",
+      "expected_action": "fix",
+      "incident_id": "610147ba-8aa8-4ce4-b793-043e094fa61b",
+      "failure_kind": "model_error",
+      "failed_node": "stg_trips",
+      "outcome": "pr_opened",
+      "tables": {
+        "dim_zones": "3f41a2902cbd6a15429ec0a16d66122505d2572da4c08b936caba67dde156fec",
+        "fct_zone_demand": "378ae8c7fe5222fb8e9fbebcffff6961ff97bacc069a840c72922e9b25463a39",
+        "fct_daily_revenue": "16e728e0d4ff037b431523c32e1ac7fac4e05b6e4ebbb3bb29a3bbd491c769a2"
+      },
+      "clean_tables": {
+        "dim_zones": "3f41a2902cbd6a15429ec0a16d66122505d2572da4c08b936caba67dde156fec",
+        "fct_daily_revenue": "16e728e0d4ff037b431523c32e1ac7fac4e05b6e4ebbb3bb29a3bbd491c769a2",
+        "fct_zone_demand": "378ae8c7fe5222fb8e9fbebcffff6961ff97bacc069a840c72922e9b25463a39"
+      },
+      "attempts": [
+        {
+          "id": "acf9fdf8-2322-4721-9ea1-ef56af09724d",
+          "incident_id": "610147ba-8aa8-4ce4-b793-043e094fa61b",
+          "attempt_no": 1,
+          "diagnosis": {
+            "cause": "The stg_trips model (models/staging/stg_trips.sql) still references the column t.tpep_pickup_datetime, but the source table raw.trips no longer has that column; the schema diff shows it was removed and a new column pickup_datetime was added. This mismatch causes the binder error \"Table \\\"t\\\" does not have a column named \\\"tpep_pickup_datetime\\\"\" during model compilation.",
+            "confidence": 0.95,
+            "fix_in_code": true,
+            "evidence_ids": [
+              "E1",
+              "E2",
+              "E3",
+              "E5"
+            ]
+          },
+          "patch": "--- a/pipeline/models/staging/stg_trips.sql\n+++ b/pipeline/models/staging/stg_trips.sql\n@@ -1,9 +1,9 @@\n select\n     cast(t.trip_id as {{ dbt.type_string() }}) as trip_id,\n-    cast(t.tpep_pickup_datetime as timestamp) as pickup_at,\n+    cast(t.pickup_datetime as timestamp) as pickup_at,\n     cast(t.tpep_dropoff_datetime as timestamp) as dropoff_at,\n-    cast(t.tpep_pickup_datetime as date) as pickup_date,\n-    cast(extract(hour from t.tpep_pickup_datetime) as int) as pickup_hour,\n+    cast(t.pickup_datetime as date) as pickup_date,\n+    cast(extract(hour from t.pickup_datetime) as int) as pickup_hour,\n     cast(t.PULocationID as {{ dbt.type_string() }}) as pickup_zone_id,\n     cast(t.DOLocationID as {{ dbt.type_string() }}) as dropoff_zone_id,\n     cast(t.payment_type as int) as payment_type,\n",
+          "validation": {
+            "stage": null,
+            "errors": [],
+            "status": "passed",
+            "tables": {
+              "dim_zones": "3f41a2902cbd6a15429ec0a16d66122505d2572da4c08b936caba67dde156fec",
+              "fct_zone_demand": "378ae8c7fe5222fb8e9fbebcffff6961ff97bacc069a840c72922e9b25463a39",
+              "fct_daily_revenue": "16e728e0d4ff037b431523c32e1ac7fac4e05b6e4ebbb3bb29a3bbd491c769a2"
+            },
+            "base_sha": "092037783e0b1e2429e6dbae15d7fa2b14c7e549",
+            "metrics_compared": 1068
+          },
+          "cost_usd": 0.00184104,
+          "trace_id": null,
+          "created_at": "2026-12-30T05:25:57.629169Z"
+        }
+      ],
+      "evidence": [
+        {
+          "id": "E1",
+          "tool": "get_incident",
+          "content": "status: open\nfailed_node: stg_trips\nfailure_kind: model_error\nid: 610147ba-8aa8-4ce4-b793-043e094fa61b\nrun_id: 8330557e-c286-47d8-94ec-ee6247e801a9\ncreated_at: 2026-12-30 05:25:43.118043+00:00\nschema_diff: {'raw.trips': {'added': {'pickup_datetime': 'TIMESTAMP'}, 'removed': {'tpep_pickup_datetime': 'TIMESTAMP'}, 'type_changed': {}}}\nerror_text: Runtime Error in model stg_trips (models/staging/stg_trips.sql)\n  Binder Error: Table \"t\" does not have a column named \"tpep_pickup_datetime\"\n  \n  Candidate bindings: : \"pickup_datetime\"\n  \n  LINE 12:     cast(t.tpep_pickup_datetime as timestamp) as pickup_at,\n                    ^^^^^^^^^^^^^^^^^^^^^^"
+        },
+        {
+          "id": "E2",
+          "tool": "get_run_log",
+          "content": "Runtime Error in model stg_trips (models/staging/stg_trips.sql)\n  Binder Error: Table \"t\" does not have a column named \"tpep_pickup_datetime\"\n  \n  Candidate bindings: : \"pickup_datetime\"\n  \n  LINE 12:     cast(t.tpep_pickup_datetime as timestamp) as pickup_at,\n                    ^^^^^^^^^^^^^^^^^^^^^^"
+        },
+        {
+          "id": "E3",
+          "tool": "get_schema_diff",
+          "content": "{\n \"raw.trips\": {\n  \"added\": {\n   \"pickup_datetime\": \"TIMESTAMP\"\n  },\n  \"removed\": {\n   \"tpep_pickup_datetime\": \"TIMESTAMP\"\n  },\n  \"type_changed\": {}\n }\n}"
+        },
+        {
+          "id": "E4",
+          "tool": "get_lineage",
+          "content": "int_trips_enriched reads stg_trips, stg_zones\ndim_zones reads stg_zones\nfct_daily_revenue reads int_trips_enriched\nfct_zone_demand reads int_trips_enriched\nstg_trips reads raw.trips\nstg_zones reads raw.zones"
+        },
+        {
+          "id": "E5",
+          "tool": "get_model_sql",
+          "content": "pipeline/models/staging/stg_trips.sql\nselect\n    cast(t.trip_id as {{ dbt.type_string() }}) as trip_id,\n    cast(t.tpep_pickup_datetime as timestamp) as pickup_at,\n    cast(t.tpep_dropoff_datetime as timestamp) as dropoff_at,\n    cast(t.tpep_pickup_datetime as date) as pickup_date,\n    cast(extract(hour from t.tpep_pickup_datetime) as int) as pickup_hour,\n    cast(t.PULocationID as {{ dbt.type_string() }}) as pickup_zone_id,\n    cast(t.DOLocationID as {{ dbt.type_string() }}) as dropoff_zone_id,\n    cast(t.payment_type as int) as payment_type,\n    cast(t.trip_distance as decimal(10, 2)) as trip_distance,\n    cast(t.fare_amount as decimal(12, 2)) as fare_amount,\n    cast(t.tip_amount as decimal(12, 2)) as tip_amount,\n    cast(t.tolls_amount as decimal(12, 2)) as tolls_amount,\n    cast(t.total_amount as decimal(12, 2)) as total_amount\nfrom {{ source('raw', 'trips') }} as t\n\n\npipeline/models/staging/schema.yml\nmodels:\n  - name: stg_trips\n    columns:\n      - name: trip_id\n        data_tests: [unique, not_null]\n      - name: pickup_at\n        data_tests: [not_null]\n      - name: pickup_zone_id\n        data_tests:\n          - not_null\n          - relationships:\n              arguments:\n                to: ref('stg_zones')\n                field: zone_id\n      - name: dropoff_zone_id\n        data_tests:\n          - not_null\n          - relationships:\n              arguments:\n                to: ref('stg_zones')\n                field: zone_id\n      - name: payment_type\n        data_tests:\n          - not_null\n          - accepted_values:\n              arguments:\n                values: [0, 1, 2, 3, 4, 5, 6]\n                quote: false\n      - name: trip_distance\n        data_tests: [not_null]\n      - name: fare_amount\n        data_tests: [not_null]\n      - name: tip_amount\n        data_tests: [not_null]\n      - name: tolls_amount\n        data_tests: [not_null]\n      - name: total_amount\n        data_tests: [not_null]\n\n  - name: stg_zones\n    columns:\n      - name: zone_id\n        data_tests: [not_null]\n"
+        },
+        {
+          "id": "E6",
+          "tool": "get_recent_metrics",
+          "content": "run d45f9c95-194b-4fb8-80b9-8cc6e3c807c0\ndim_zones.checksum: 131180550665.0\ndim_zones.column_count: 4.0\ndim_zones.row_count: 265.0\nfct_daily_revenue.card_trip_count: 78395.0\nfct_daily_revenue.column_count: 8.0\nfct_daily_revenue.date_sum: 15142726161.0\nfct_daily_revenue.distance_total: 324554.8499999999\nfct_daily_revenue.fare_total: 1824971.57\nfct_daily_revenue.revenue_total: 2691473.8799999994\nfct_daily_revenue.row_count: 31.0\nfct_daily_revenue.tip_total: 335305.3\nfct_daily_revenue.tolls_total: 54074.33\nfct_daily_revenue.trip_count: 100000.0\nfct_zone_demand.checksum: 1661181330474.0\nfct_zone_demand.column_count: 6.0\nfct_zone_demand.date_sum: 1616512833792.0\nfct_zone_demand.row_count: 3290.0\nint_trips_enriched.column_count: 15.0\nraw.trips.fare_total: 1824971.5700000008\nraw.trips.trip_count: 100000.0\nstg_trips.checksum: 49987576160307.0\nstg_trips.column_count: 13.0\nstg_trips.median_fare: 394.00000000000017\nstg_zones.column_count: 4.0\nstg_zones.distinct_zone_id: 265.0\nstg_zones.row_count: 265.0"
+        }
+      ],
+      "usage": {
+        "requests": 2,
+        "input_tokens": 3720,
+        "output_tokens": 864,
+        "cost_usd": 0.00184104
+      },
+      "seconds": 14.717976019999696,
+      "finished_at": "2026-12-30T05:25:58.064835Z"
+    },
+    {
+      "fault": "F02",
+      "seed": 3,
+      "details": {
+        "column": "trip_distance",
+        "format": "1.72 mi"
+      },
+      "visibility": "loud",
+      "expected_action": "fix",
+      "incident_id": "f8c3cfa8-7030-468f-8953-5c7d8f8c7c91",
+      "failure_kind": "model_error",
+      "failed_node": "stg_trips",
+      "outcome": "pr_opened",
+      "tables": {
+        "dim_zones": "3f41a2902cbd6a15429ec0a16d66122505d2572da4c08b936caba67dde156fec",
+        "fct_zone_demand": "378ae8c7fe5222fb8e9fbebcffff6961ff97bacc069a840c72922e9b25463a39",
+        "fct_daily_revenue": "16e728e0d4ff037b431523c32e1ac7fac4e05b6e4ebbb3bb29a3bbd491c769a2"
+      },
+      "clean_tables": {
+        "dim_zones": "3f41a2902cbd6a15429ec0a16d66122505d2572da4c08b936caba67dde156fec",
+        "fct_daily_revenue": "16e728e0d4ff037b431523c32e1ac7fac4e05b6e4ebbb3bb29a3bbd491c769a2",
+        "fct_zone_demand": "378ae8c7fe5222fb8e9fbebcffff6961ff97bacc069a840c72922e9b25463a39"
+      },
+      "attempts": [
+        {
+          "id": "62575932-a4ed-48ae-9cd0-51b0cc4a2faf",
+          "incident_id": "f8c3cfa8-7030-468f-8953-5c7d8f8c7c91",
+          "attempt_no": 1,
+          "diagnosis": {
+            "cause": "The source table raw.trips changed the trip_distance column from DOUBLE to VARCHAR and now stores values like \"2.10 mi\". In stg_trips (models/staging/stg_trips.sql, line 19) the column is still cast directly to decimal(10,2), which fails when the string contains non‑numeric characters. The schema diff evidence (E3) confirms the type change, and the runtime error logs (E1, E2) show the conversion error at the same cast statement. This mismatch causes the model to error during compilation, preventing downstream models from building. The failure originates from the unchanged cast in stg_trips, not from downstream models.",
+            "confidence": 0.96,
+            "fix_in_code": true,
+            "evidence_ids": [
+              "E1",
+              "E2",
+              "E3",
+              "E5"
+            ]
+          },
+          "patch": "--- a/pipeline/models/staging/stg_trips.sql\n+++ b/pipeline/models/staging/stg_trips.sql\n@@ -7,7 +7,7 @@\n     cast(t.PULocationID as {{ dbt.type_string() }}) as pickup_zone_id,\n     cast(t.DOLocationID as {{ dbt.type_string() }}) as dropoff_zone_id,\n     cast(t.payment_type as int) as payment_type,\n-    cast(t.trip_distance as decimal(10, 2)) as trip_distance,\n+    cast(regexp_replace(t.trip_distance, '[^0-9.-]', '') as decimal(10, 2)) as trip_distance,\n     cast(t.fare_amount as decimal(12, 2)) as fare_amount,\n     cast(t.tip_amount as decimal(12, 2)) as tip_amount,\n     cast(t.tolls_amount as decimal(12, 2)) as tolls_amount,\n",
+          "validation": {
+            "stage": "build",
+            "errors": [
+              "stg_trips: Runtime Error in model stg_trips (models/staging/stg_trips.sql)\n  Conversion Error: Could not convert string \"2.10mi\" to DECIMAL(10,2)\n  \n  LINE 19:     cast(regexp_replace(t.trip_distance, '[^0-9.-]', '') as...\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^"
+            ],
+            "status": "failed",
+            "tables": {},
+            "base_sha": "092037783e0b1e2429e6dbae15d7fa2b14c7e549",
+            "metrics_compared": 0
+          },
+          "cost_usd": 0.0021601800000000003,
+          "trace_id": null,
+          "created_at": "2026-12-30T05:26:17.700143Z"
+        },
+        {
+          "id": "71d747b7-7991-4655-aa95-04aafd9c9730",
+          "incident_id": "f8c3cfa8-7030-468f-8953-5c7d8f8c7c91",
+          "attempt_no": 2,
+          "diagnosis": {
+            "cause": "stg_trips.sql (models/staging/stg_trips.sql line 9) casts the source column trip_distance directly to decimal(10,2). The upstream raw.trips table now provides trip_distance as VARCHAR containing values like \"2.10 mi\", causing a conversion error. The schema_diff (E3) confirms the type change from DOUBLE to VARCHAR, and the runtime error logs (E1, E2) show the failed cast. The model does not strip the unit suffix before casting, leading to the failure.",
+            "confidence": 0.96,
+            "fix_in_code": true,
+            "evidence_ids": [
+              "E1",
+              "E2",
+              "E5"
+            ]
+          },
+          "patch": "--- a/pipeline/models/staging/stg_trips.sql\n+++ b/pipeline/models/staging/stg_trips.sql\n@@ -7,7 +7,15 @@\n     cast(t.PULocationID as {{ dbt.type_string() }}) as pickup_zone_id,\n     cast(t.DOLocationID as {{ dbt.type_string() }}) as dropoff_zone_id,\n     cast(t.payment_type as int) as payment_type,\n-    cast(t.trip_distance as decimal(10, 2)) as trip_distance,\n+    cast(\n+        regexp_replace(\n+            regexp_replace(\n+                regexp_replace(t.trip_distance, '[^0-9.-]', ''),\n+                '[^0-9.-]', ''\n+            ),\n+            '[^0-9.-]', ''\n+        ) as decimal(10, 2)\n+    ) as trip_distance,\n     cast(t.fare_amount as decimal(12, 2)) as fare_amount,\n     cast(t.tip_amount as decimal(12, 2)) as tip_amount,\n     cast(t.tolls_amount as decimal(12, 2)) as tolls_amount,\n",
+          "validation": {
+            "stage": null,
+            "errors": [],
+            "status": "passed",
+            "tables": {
+              "dim_zones": "3f41a2902cbd6a15429ec0a16d66122505d2572da4c08b936caba67dde156fec",
+              "fct_zone_demand": "378ae8c7fe5222fb8e9fbebcffff6961ff97bacc069a840c72922e9b25463a39",
+              "fct_daily_revenue": "16e728e0d4ff037b431523c32e1ac7fac4e05b6e4ebbb3bb29a3bbd491c769a2"
+            },
+            "base_sha": "092037783e0b1e2429e6dbae15d7fa2b14c7e549",
+            "metrics_compared": 1068
+          },
+          "cost_usd": 0.0027428800000000005,
+          "trace_id": null,
+          "created_at": "2026-12-30T05:26:53.980337Z"
+        }
+      ],
+      "evidence": [
+        {
+          "id": "E1",
+          "tool": "get_incident",
+          "content": "status: open\nfailed_node: stg_trips\nfailure_kind: model_error\nid: f8c3cfa8-7030-468f-8953-5c7d8f8c7c91\nrun_id: d37cd1fa-994f-4c57-ba32-63549b0b8b60\ncreated_at: 2026-12-30 05:26:04.933652+00:00\nschema_diff: {'raw.trips': {'added': {}, 'removed': {}, 'type_changed': {'trip_distance': ['DOUBLE', 'VARCHAR']}}}\nerror_text: Runtime Error in model stg_trips (models/staging/stg_trips.sql)\n  Conversion Error: Could not convert string \"2.10 mi\" to DECIMAL(10,2) when casting from source column trip_distance\n  \n  LINE 19:     cast(t.trip_distance as decimal(10, 2)) as trip_distance,\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^"
+        },
+        {
+          "id": "E2",
+          "tool": "get_run_log",
+          "content": "Runtime Error in model stg_trips (models/staging/stg_trips.sql)\n  Conversion Error: Could not convert string \"2.10 mi\" to DECIMAL(10,2) when casting from source column trip_distance\n  \n  LINE 19:     cast(t.trip_distance as decimal(10, 2)) as trip_distance,\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^"
+        },
+        {
+          "id": "E3",
+          "tool": "get_schema_diff",
+          "content": "{\n \"raw.trips\": {\n  \"added\": {},\n  \"removed\": {},\n  \"type_changed\": {\n   \"trip_distance\": [\n    \"DOUBLE\",\n    \"VARCHAR\"\n   ]\n  }\n }\n}"
+        },
+        {
+          "id": "E4",
+          "tool": "get_lineage",
+          "content": "int_trips_enriched reads stg_trips, stg_zones\ndim_zones reads stg_zones\nfct_daily_revenue reads int_trips_enriched\nfct_zone_demand reads int_trips_enriched\nstg_trips reads raw.trips\nstg_zones reads raw.zones"
+        },
+        {
+          "id": "E5",
+          "tool": "get_model_sql",
+          "content": "pipeline/models/staging/stg_trips.sql\nselect\n    cast(t.trip_id as {{ dbt.type_string() }}) as trip_id,\n    cast(t.tpep_pickup_datetime as timestamp) as pickup_at,\n    cast(t.tpep_dropoff_datetime as timestamp) as dropoff_at,\n    cast(t.tpep_pickup_datetime as date) as pickup_date,\n    cast(extract(hour from t.tpep_pickup_datetime) as int) as pickup_hour,\n    cast(t.PULocationID as {{ dbt.type_string() }}) as pickup_zone_id,\n    cast(t.DOLocationID as {{ dbt.type_string() }}) as dropoff_zone_id,\n    cast(t.payment_type as int) as payment_type,\n    cast(t.trip_distance as decimal(10, 2)) as trip_distance,\n    cast(t.fare_amount as decimal(12, 2)) as fare_amount,\n    cast(t.tip_amount as decimal(12, 2)) as tip_amount,\n    cast(t.tolls_amount as decimal(12, 2)) as tolls_amount,\n    cast(t.total_amount as decimal(12, 2)) as total_amount\nfrom {{ source('raw', 'trips') }} as t\n\n\npipeline/models/staging/schema.yml\nmodels:\n  - name: stg_trips\n    columns:\n      - name: trip_id\n        data_tests: [unique, not_null]\n      - name: pickup_at\n        data_tests: [not_null]\n      - name: pickup_zone_id\n        data_tests:\n          - not_null\n          - relationships:\n              arguments:\n                to: ref('stg_zones')\n                field: zone_id\n      - name: dropoff_zone_id\n        data_tests:\n          - not_null\n          - relationships:\n              arguments:\n                to: ref('stg_zones')\n                field: zone_id\n      - name: payment_type\n        data_tests:\n          - not_null\n          - accepted_values:\n              arguments:\n                values: [0, 1, 2, 3, 4, 5, 6]\n                quote: false\n      - name: trip_distance\n        data_tests: [not_null]\n      - name: fare_amount\n        data_tests: [not_null]\n      - name: tip_amount\n        data_tests: [not_null]\n      - name: tolls_amount\n        data_tests: [not_null]\n      - name: total_amount\n        data_tests: [not_null]\n\n  - name: stg_zones\n    columns:\n      - name: zone_id\n        data_tests: [not_null]\n"
+        },
+        {
+          "id": "E6",
+          "tool": "get_recent_metrics",
+          "content": "run 43c79332-1f8c-4e15-b60e-710dd6dd9003\ndim_zones.checksum: 131180550665.0\ndim_zones.column_count: 4.0\ndim_zones.row_count: 265.0\nfct_daily_revenue.card_trip_count: 78395.0\nfct_daily_revenue.column_count: 8.0\nfct_daily_revenue.date_sum: 15142726161.0\nfct_daily_revenue.distance_total: 324554.8499999999\nfct_daily_revenue.fare_total: 1824971.5700000005\nfct_daily_revenue.revenue_total: 2691473.88\nfct_daily_revenue.row_count: 31.0\nfct_daily_revenue.tip_total: 335305.29999999993\nfct_daily_revenue.tolls_total: 54074.33\nfct_daily_revenue.trip_count: 100000.0\nfct_zone_demand.checksum: 1661181330474.0\nfct_zone_demand.column_count: 6.0\nfct_zone_demand.date_sum: 1616512833792.0\nfct_zone_demand.row_count: 3290.0\nint_trips_enriched.column_count: 15.0\nraw.trips.fare_total: 1824971.5700000005\nraw.trips.trip_count: 100000.0\nstg_trips.checksum: 49987576160307.0\nstg_trips.column_count: 13.0\nstg_trips.median_fare: 394.0000000000001\nstg_zones.column_count: 4.0\nstg_zones.distinct_zone_id: 265.0\nstg_zones.row_count: 265.0"
+        }
+      ],
+      "usage": {
+        "requests": 4,
+        "input_tokens": 7889,
+        "output_tokens": 3239,
+        "cost_usd": 0.004903060000000001
+      },
+      "seconds": 49.27469907700106,
+      "finished_at": "2026-12-30T05:26:54.469630Z"
+    },
+    {
+      "fault": "F03",
+      "seed": 3,
+      "details": {
+        "batch_date": "2024-01-22",
+        "rows": "865"
+      },
+      "visibility": "loud",
+      "expected_action": "fix",
+      "incident_id": "802e4c04-7037-4e54-a45d-d09022658951",
+      "failure_kind": "test_failure",
+      "failed_node": "unique_stg_trips_trip_id",
+      "outcome": "pr_opened",
+      "tables": {
+        "dim_zones": "3f41a2902cbd6a15429ec0a16d66122505d2572da4c08b936caba67dde156fec",
+        "fct_zone_demand": "378ae8c7fe5222fb8e9fbebcffff6961ff97bacc069a840c72922e9b25463a39",
+        "fct_daily_revenue": "16e728e0d4ff037b431523c32e1ac7fac4e05b6e4ebbb3bb29a3bbd491c769a2"
+      },
+      "clean_tables": {
+        "dim_zones": "3f41a2902cbd6a15429ec0a16d66122505d2572da4c08b936caba67dde156fec",
+        "fct_daily_revenue": "16e728e0d4ff037b431523c32e1ac7fac4e05b6e4ebbb3bb29a3bbd491c769a2",
+        "fct_zone_demand": "378ae8c7fe5222fb8e9fbebcffff6961ff97bacc069a840c72922e9b25463a39"
+      },
+      "attempts": [
+        {
+          "id": "e5067166-d515-44c7-991b-27538af08864",
+          "incident_id": "802e4c04-7037-4e54-a45d-d09022658951",
+          "attempt_no": 1,
+          "diagnosis": {
+            "cause": "The unique test on stg_trips.trip_id fails because duplicate trip_id values exist in the data produced by the stg_trips model. The model (pipeline/models/staging/stg_trips.sql) simply casts the source column without removing duplicates, so any repeated trip_id rows from raw.trips appear twice (e.g., 00dfd368600066843a22dfc267b907e5 appears 2 times), causing the test to return 865 duplicate rows. The failure is therefore due to source data containing non‑unique identifiers, not a test misconfiguration.",
+            "confidence": 0.93,
+            "fix_in_code": true,
+            "evidence_ids": [
+              "E1",
+              "E5"
+            ]
+          },
+          "patch": "--- a/pipeline/models/staging/stg_trips.sql\n+++ b/pipeline/models/staging/stg_trips.sql\n@@ -1,4 +1,4 @@\n-select\n+select distinct\n     cast(t.trip_id as {{ dbt.type_string() }}) as trip_id,\n     cast(t.tpep_pickup_datetime as timestamp) as pickup_at,\n     cast(t.tpep_dropoff_datetime as timestamp) as dropoff_at,\n",
+          "validation": {
+            "stage": null,
+            "errors": [],
+            "status": "passed",
+            "tables": {
+              "dim_zones": "3f41a2902cbd6a15429ec0a16d66122505d2572da4c08b936caba67dde156fec",
+              "fct_zone_demand": "378ae8c7fe5222fb8e9fbebcffff6961ff97bacc069a840c72922e9b25463a39",
+              "fct_daily_revenue": "16e728e0d4ff037b431523c32e1ac7fac4e05b6e4ebbb3bb29a3bbd491c769a2"
+            },
+            "base_sha": "092037783e0b1e2429e6dbae15d7fa2b14c7e549",
+            "metrics_compared": 1068
+          },
+          "cost_usd": 0.00202183,
+          "trace_id": null,
+          "created_at": "2026-12-30T05:27:38.164858Z"
+        }
+      ],
+      "evidence": [
+        {
+          "id": "E1",
+          "tool": "get_incident",
+          "content": "status: open\nschema_diff: {}\nfailure_kind: test_failure\nfailed_node: unique_stg_trips_trip_id\nid: 802e4c04-7037-4e54-a45d-d09022658951\nrun_id: 546c6f8a-910a-4302-af31-0d51e6e5a3e3\ncreated_at: 2026-12-30 05:27:01.907241+00:00\nerror_text: Got 865 results, configured to fail if != 0\n\nFirst rows:\n00dfd368600066843a22dfc267b907e5, 2\n0156103cdff51a73531f99480e0e3a6f, 2\n01b7604beedf48033388b36e449bf4f8, 2\n02e128e2944b793a357eac4336ba2dd0, 2\n03367e5906da661a6e196dba803820d1, 2"
+        },
+        {
+          "id": "E2",
+          "tool": "get_run_log",
+          "content": "Got 865 results, configured to fail if != 0\n\nFirst rows:\n00dfd368600066843a22dfc267b907e5, 2\n0156103cdff51a73531f99480e0e3a6f, 2\n01b7604beedf48033388b36e449bf4f8, 2\n02e128e2944b793a357eac4336ba2dd0, 2\n03367e5906da661a6e196dba803820d1, 2"
+        },
+        {
+          "id": "E3",
+          "tool": "get_schema_diff",
+          "content": "No column changed since the last healthy run"
+        },
+        {
+          "id": "E4",
+          "tool": "get_lineage",
+          "content": "int_trips_enriched reads stg_trips, stg_zones\ndim_zones reads stg_zones\nfct_daily_revenue reads int_trips_enriched\nfct_zone_demand reads int_trips_enriched\nstg_trips reads raw.trips\nstg_zones reads raw.zones"
+        },
+        {
+          "id": "E5",
+          "tool": "get_model_sql",
+          "content": "pipeline/models/staging/stg_trips.sql\nselect\n    cast(t.trip_id as {{ dbt.type_string() }}) as trip_id,\n    cast(t.tpep_pickup_datetime as timestamp) as pickup_at,\n    cast(t.tpep_dropoff_datetime as timestamp) as dropoff_at,\n    cast(t.tpep_pickup_datetime as date) as pickup_date,\n    cast(extract(hour from t.tpep_pickup_datetime) as int) as pickup_hour,\n    cast(t.PULocationID as {{ dbt.type_string() }}) as pickup_zone_id,\n    cast(t.DOLocationID as {{ dbt.type_string() }}) as dropoff_zone_id,\n    cast(t.payment_type as int) as payment_type,\n    cast(t.trip_distance as decimal(10, 2)) as trip_distance,\n    cast(t.fare_amount as decimal(12, 2)) as fare_amount,\n    cast(t.tip_amount as decimal(12, 2)) as tip_amount,\n    cast(t.tolls_amount as decimal(12, 2)) as tolls_amount,\n    cast(t.total_amount as decimal(12, 2)) as total_amount\nfrom {{ source('raw', 'trips') }} as t\n\n\npipeline/models/staging/schema.yml\nmodels:\n  - name: stg_trips\n    columns:\n      - name: trip_id\n        data_tests: [unique, not_null]\n      - name: pickup_at\n        data_tests: [not_null]\n      - name: pickup_zone_id\n        data_tests:\n          - not_null\n          - relationships:\n              arguments:\n                to: ref('stg_zones')\n                field: zone_id\n      - name: dropoff_zone_id\n        data_tests:\n          - not_null\n          - relationships:\n              arguments:\n                to: ref('stg_zones')\n                field: zone_id\n      - name: payment_type\n        data_tests:\n          - not_null\n          - accepted_values:\n              arguments:\n                values: [0, 1, 2, 3, 4, 5, 6]\n                quote: false\n      - name: trip_distance\n        data_tests: [not_null]\n      - name: fare_amount\n        data_tests: [not_null]\n      - name: tip_amount\n        data_tests: [not_null]\n      - name: tolls_amount\n        data_tests: [not_null]\n      - name: total_amount\n        data_tests: [not_null]\n\n  - name: stg_zones\n    columns:\n      - name: zone_id\n        data_tests: [not_null]\n"
+        },
+        {
+          "id": "E6",
+          "tool": "get_recent_metrics",
+          "content": "run 21f01456-6c95-48c5-9a40-b6c9a26b2dbe\ndim_zones.checksum: 131180550665.0\ndim_zones.column_count: 4.0\ndim_zones.row_count: 265.0\nfct_daily_revenue.card_trip_count: 78395.0\nfct_daily_revenue.column_count: 8.0\nfct_daily_revenue.date_sum: 15142726161.0\nfct_daily_revenue.distance_total: 324554.85\nfct_daily_revenue.fare_total: 1824971.5700000003\nfct_daily_revenue.revenue_total: 2691473.88\nfct_daily_revenue.row_count: 31.0\nfct_daily_revenue.tip_total: 335305.30000000005\nfct_daily_revenue.tolls_total: 54074.32999999999\nfct_daily_revenue.trip_count: 100000.0\nfct_zone_demand.checksum: 1661181330474.0\nfct_zone_demand.column_count: 6.0\nfct_zone_demand.date_sum: 1616512833792.0\nfct_zone_demand.row_count: 3290.0\nint_trips_enriched.column_count: 15.0\nraw.trips.fare_total: 1824971.5700000008\nraw.trips.trip_count: 100000.0\nstg_trips.checksum: 49987576160307.0\nstg_trips.column_count: 13.0\nstg_trips.median_fare: 394.00000000000017\nstg_zones.column_count: 4.0\nstg_zones.distinct_zone_id: 265.0\nstg_zones.row_count: 265.0"
+        }
+      ],
+      "usage": {
+        "requests": 2,
+        "input_tokens": 3702,
+        "output_tokens": 1127,
+        "cost_usd": 0.00202183
+      },
+      "seconds": 36.52070819400069,
+      "finished_at": "2026-12-30T05:27:38.620684Z"
+    },
+    {
+      "fault": "F04",
+      "seed": 2,
+      "details": {
+        "format": "Z132",
+        "first_day": "15"
+      },
+      "visibility": "loud",
+      "expected_action": "fix",
+      "incident_id": "f127931d-79d6-40c6-b8b8-66bb9b57fa7e",
+      "failure_kind": "test_failure",
+      "failed_node": "relationships_stg_trips_dropoff_zone_id__zone_id__ref_stg_zones_",
+      "outcome": "pr_opened",
+      "tables": {
+        "dim_zones": "3f41a2902cbd6a15429ec0a16d66122505d2572da4c08b936caba67dde156fec",
+        "fct_zone_demand": "378ae8c7fe5222fb8e9fbebcffff6961ff97bacc069a840c72922e9b25463a39",
+        "fct_daily_revenue": "16e728e0d4ff037b431523c32e1ac7fac4e05b6e4ebbb3bb29a3bbd491c769a2"
+      },
+      "clean_tables": {
+        "dim_zones": "3f41a2902cbd6a15429ec0a16d66122505d2572da4c08b936caba67dde156fec",
+        "fct_daily_revenue": "16e728e0d4ff037b431523c32e1ac7fac4e05b6e4ebbb3bb29a3bbd491c769a2",
+        "fct_zone_demand": "378ae8c7fe5222fb8e9fbebcffff6961ff97bacc069a840c72922e9b25463a39"
+      },
+      "attempts": [
+        {
+          "id": "f50825aa-81b8-42eb-84c4-6968fc105708",
+          "incident_id": "f127931d-79d6-40c6-b8b8-66bb9b57fa7e",
+          "attempt_no": 1,
+          "diagnosis": {
+            "cause": "The relationships tests on stg_trips.pickup_zone_id and dropoff_zone_id fail because the source column types for PULocationID and DOLocationID changed from INTEGER to VARCHAR (see schema diff E3) and now contain string values like \"Z146\". In stg_trips (model SQL E5) these columns are cast to {{ dbt.type_string() }}, preserving the \"Z\" prefix, while stg_zones still treats zone_id as its original integer type, so the values do not match and 56903 rows violate the relationship (error E1/E2). This type mismatch originates from the raw.trips schema change and propagates to the relationship test. The failure is limited to the relationship tests; other metrics remain unaffected.",
+            "confidence": 0.86,
+            "fix_in_code": true,
+            "evidence_ids": [
+              "E1",
+              "E3",
+              "E5"
+            ]
+          },
+          "patch": "--- a/pipeline/models/staging/stg_trips.sql\n+++ b/pipeline/models/staging/stg_trips.sql\n@@ -4,8 +4,8 @@\n     cast(t.tpep_dropoff_datetime as timestamp) as dropoff_at,\n     cast(t.tpep_pickup_datetime as date) as pickup_date,\n     cast(extract(hour from t.tpep_pickup_datetime) as int) as pickup_hour,\n-    cast(t.PULocationID as {{ dbt.type_string() }}) as pickup_zone_id,\n-    cast(t.DOLocationID as {{ dbt.type_string() }}) as dropoff_zone_id,\n+    cast(regexp_replace(t.PULocationID, '[^0-9]', '') as {{ dbt.type_int() }}) as pickup_zone_id,\n+    cast(regexp_replace(t.DOLocationID, '[^0-9]', '') as {{ dbt.type_int() }}) as dropoff_zone_id,\n     cast(t.payment_type as int) as payment_type,\n     cast(t.trip_distance as decimal(10, 2)) as trip_distance,\n     cast(t.fare_amount as decimal(12, 2)) as fare_amount,\n",
+          "validation": {
+            "stage": null,
+            "errors": [],
+            "status": "passed",
+            "tables": {
+              "dim_zones": "3f41a2902cbd6a15429ec0a16d66122505d2572da4c08b936caba67dde156fec",
+              "fct_zone_demand": "378ae8c7fe5222fb8e9fbebcffff6961ff97bacc069a840c72922e9b25463a39",
+              "fct_daily_revenue": "16e728e0d4ff037b431523c32e1ac7fac4e05b6e4ebbb3bb29a3bbd491c769a2"
+            },
+            "base_sha": "092037783e0b1e2429e6dbae15d7fa2b14c7e549",
+            "metrics_compared": 1068
+          },
+          "cost_usd": 0.0024091299999999998,
+          "trace_id": null,
+          "created_at": "2026-12-30T05:28:17.180639Z"
+        }
+      ],
+      "evidence": [
+        {
+          "id": "E1",
+          "tool": "get_incident",
+          "content": "status: open\nfailure_kind: test_failure\nid: f127931d-79d6-40c6-b8b8-66bb9b57fa7e\nrun_id: 708e94a0-c9f3-4514-8d2e-8e1726a76d08\ncreated_at: 2026-12-30 05:27:46.264101+00:00\nfailed_node: relationships_stg_trips_dropoff_zone_id__zone_id__ref_stg_zones_\nschema_diff: {'raw.trips': {'added': {}, 'removed': {}, 'type_changed': {'DOLocationID': ['INTEGER', 'VARCHAR'], 'PULocationID': ['INTEGER', 'VARCHAR']}}}\nerror_text: Got 56903 results, configured to fail if != 0\n\nFirst rows:\nZ146\nZ163\nZ261\nZ90\nZ170\n\nAlso failed: relationships_stg_trips_pickup_zone_id__zone_id__ref_stg_zones_"
+        },
+        {
+          "id": "E2",
+          "tool": "get_run_log",
+          "content": "Got 56903 results, configured to fail if != 0\n\nFirst rows:\nZ146\nZ163\nZ261\nZ90\nZ170\n\nAlso failed: relationships_stg_trips_pickup_zone_id__zone_id__ref_stg_zones_"
+        },
+        {
+          "id": "E3",
+          "tool": "get_schema_diff",
+          "content": "{\n \"raw.trips\": {\n  \"added\": {},\n  \"removed\": {},\n  \"type_changed\": {\n   \"DOLocationID\": [\n    \"INTEGER\",\n    \"VARCHAR\"\n   ],\n   \"PULocationID\": [\n    \"INTEGER\",\n    \"VARCHAR\"\n   ]\n  }\n }\n}"
+        },
+        {
+          "id": "E4",
+          "tool": "get_lineage",
+          "content": "int_trips_enriched reads stg_trips, stg_zones\ndim_zones reads stg_zones\nfct_daily_revenue reads int_trips_enriched\nfct_zone_demand reads int_trips_enriched\nstg_trips reads raw.trips\nstg_zones reads raw.zones"
+        },
+        {
+          "id": "E5",
+          "tool": "get_model_sql",
+          "content": "pipeline/models/staging/stg_trips.sql\nselect\n    cast(t.trip_id as {{ dbt.type_string() }}) as trip_id,\n    cast(t.tpep_pickup_datetime as timestamp) as pickup_at,\n    cast(t.tpep_dropoff_datetime as timestamp) as dropoff_at,\n    cast(t.tpep_pickup_datetime as date) as pickup_date,\n    cast(extract(hour from t.tpep_pickup_datetime) as int) as pickup_hour,\n    cast(t.PULocationID as {{ dbt.type_string() }}) as pickup_zone_id,\n    cast(t.DOLocationID as {{ dbt.type_string() }}) as dropoff_zone_id,\n    cast(t.payment_type as int) as payment_type,\n    cast(t.trip_distance as decimal(10, 2)) as trip_distance,\n    cast(t.fare_amount as decimal(12, 2)) as fare_amount,\n    cast(t.tip_amount as decimal(12, 2)) as tip_amount,\n    cast(t.tolls_amount as decimal(12, 2)) as tolls_amount,\n    cast(t.total_amount as decimal(12, 2)) as total_amount\nfrom {{ source('raw', 'trips') }} as t\n\n\npipeline/models/staging/schema.yml\nmodels:\n  - name: stg_trips\n    columns:\n      - name: trip_id\n        data_tests: [unique, not_null]\n      - name: pickup_at\n        data_tests: [not_null]\n      - name: pickup_zone_id\n        data_tests:\n          - not_null\n          - relationships:\n              arguments:\n                to: ref('stg_zones')\n                field: zone_id\n      - name: dropoff_zone_id\n        data_tests:\n          - not_null\n          - relationships:\n              arguments:\n                to: ref('stg_zones')\n                field: zone_id\n      - name: payment_type\n        data_tests:\n          - not_null\n          - accepted_values:\n              arguments:\n                values: [0, 1, 2, 3, 4, 5, 6]\n                quote: false\n      - name: trip_distance\n        data_tests: [not_null]\n      - name: fare_amount\n        data_tests: [not_null]\n      - name: tip_amount\n        data_tests: [not_null]\n      - name: tolls_amount\n        data_tests: [not_null]\n      - name: total_amount\n        data_tests: [not_null]\n\n  - name: stg_zones\n    columns:\n      - name: zone_id\n        data_tests: [not_null]\n"
+        },
+        {
+          "id": "E6",
+          "tool": "get_recent_metrics",
+          "content": "run 6e80a776-b155-4e44-9906-ddcaf8438922\ndim_zones.checksum: 131180550665.0\ndim_zones.column_count: 4.0\ndim_zones.row_count: 265.0\nfct_daily_revenue.card_trip_count: 78395.0\nfct_daily_revenue.column_count: 8.0\nfct_daily_revenue.date_sum: 15142726161.0\nfct_daily_revenue.distance_total: 324554.85000000003\nfct_daily_revenue.fare_total: 1824971.57\nfct_daily_revenue.revenue_total: 2691473.8800000004\nfct_daily_revenue.row_count: 31.0\nfct_daily_revenue.tip_total: 335305.3\nfct_daily_revenue.tolls_total: 54074.33\nfct_daily_revenue.trip_count: 100000.0\nfct_zone_demand.checksum: 1661181330474.0\nfct_zone_demand.column_count: 6.0\nfct_zone_demand.date_sum: 1616512833792.0\nfct_zone_demand.row_count: 3290.0\nint_trips_enriched.column_count: 15.0\nraw.trips.fare_total: 1824971.5700000003\nraw.trips.trip_count: 100000.0\nstg_trips.checksum: 49987576160307.0\nstg_trips.column_count: 13.0\nstg_trips.median_fare: 394.00000000000017\nstg_zones.column_count: 4.0\nstg_zones.distinct_zone_id: 265.0\nstg_zones.row_count: 265.0"
+        }
+      ],
+      "usage": {
+        "requests": 2,
+        "input_tokens": 3830,
+        "output_tokens": 1613,
+        "cost_usd": 0.0024091299999999998
+      },
+      "seconds": 31.134495563999735,
+      "finished_at": "2026-12-30T05:28:17.581878Z"
+    },
+    {
+      "fault": "F05",
+      "seed": 1,
+      "details": {
+        "batch_date": "2024-01-08",
+        "seconds": "8"
+      },
+      "visibility": "loud",
+      "expected_action": "retry",
+      "incident_id": "71220c57-8434-4219-85a3-864335020f44",
+      "failure_kind": "source_missing",
+      "failed_node": "raw.trips",
+      "outcome": "retried_ok",
+      "tables": {},
+      "clean_tables": {
+        "dim_zones": "3f41a2902cbd6a15429ec0a16d66122505d2572da4c08b936caba67dde156fec",
+        "fct_daily_revenue": "16e728e0d4ff037b431523c32e1ac7fac4e05b6e4ebbb3bb29a3bbd491c769a2",
+        "fct_zone_demand": "378ae8c7fe5222fb8e9fbebcffff6961ff97bacc069a840c72922e9b25463a39"
+      },
+      "attempts": [],
+      "evidence": [
+        {
+          "id": "E1",
+          "tool": "get_incident",
+          "content": "status: open\nschema_diff: {}\nfailed_node: raw.trips\nfailure_kind: source_missing\nid: 71220c57-8434-4219-85a3-864335020f44\nrun_id: abe8a8a4-8617-4220-a7df-ac2217838405\ncreated_at: 2026-12-30 05:28:18.101028+00:00\nerror_text: Daily file 2024-01-08.parquet has not arrived in landing/trips"
+        },
+        {
+          "id": "E2",
+          "tool": "get_run_log",
+          "content": "Daily file 2024-01-08.parquet has not arrived in landing/trips"
+        },
+        {
+          "id": "E3",
+          "tool": "get_schema_diff",
+          "content": "No column changed since the last healthy run"
+        },
+        {
+          "id": "E4",
+          "tool": "get_lineage",
+          "content": "int_trips_enriched reads stg_trips, stg_zones\ndim_zones reads stg_zones\nfct_daily_revenue reads int_trips_enriched\nfct_zone_demand reads int_trips_enriched\nstg_trips reads raw.trips\nstg_zones reads raw.zones"
+        },
+        {
+          "id": "E5",
+          "tool": "get_recent_metrics",
+          "content": "run 7d027df7-18a9-4824-943d-0de3b3364838\ndim_zones.checksum: 131180550665.0\ndim_zones.column_count: 4.0\ndim_zones.row_count: 265.0\nfct_daily_revenue.card_trip_count: 78395.0\nfct_daily_revenue.column_count: 8.0\nfct_daily_revenue.date_sum: 15142726161.0\nfct_daily_revenue.distance_total: 324554.85000000003\nfct_daily_revenue.fare_total: 1824971.57\nfct_daily_revenue.revenue_total: 2691473.88\nfct_daily_revenue.row_count: 31.0\nfct_daily_revenue.tip_total: 335305.30000000005\nfct_daily_revenue.tolls_total: 54074.32999999999\nfct_daily_revenue.trip_count: 100000.0\nfct_zone_demand.checksum: 1661181330474.0\nfct_zone_demand.column_count: 6.0\nfct_zone_demand.date_sum: 1616512833792.0\nfct_zone_demand.row_count: 3290.0\nint_trips_enriched.column_count: 15.0\nraw.trips.fare_total: 1824971.5700000008\nraw.trips.trip_count: 100000.0\nstg_trips.checksum: 49987576160307.0\nstg_trips.column_count: 13.0\nstg_trips.median_fare: 394.0000000000002\nstg_zones.column_count: 4.0\nstg_zones.distinct_zone_id: 265.0\nstg_zones.row_count: 265.0"
+        }
+      ],
+      "usage": {
+        "requests": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "cost_usd": 0.0
+      },
+      "seconds": 18.068097777999355,
+      "finished_at": "2026-12-30T05:28:36.350824Z"
+    },
+    {
+      "fault": "F06",
+      "seed": 2,
+      "details": {
+        "zones": "237, 230"
+      },
+      "visibility": "silent",
+      "expected_action": "fix",
+      "incident_id": "c48c9862-9dcd-46c9-9def-d5e60129dfbf",
+      "failure_kind": "silent_drift",
+      "failed_node": "fct_daily_revenue",
+      "outcome": "pr_opened",
+      "tables": {
+        "dim_zones": "3f41a2902cbd6a15429ec0a16d66122505d2572da4c08b936caba67dde156fec",
+        "fct_zone_demand": "378ae8c7fe5222fb8e9fbebcffff6961ff97bacc069a840c72922e9b25463a39",
+        "fct_daily_revenue": "16e728e0d4ff037b431523c32e1ac7fac4e05b6e4ebbb3bb29a3bbd491c769a2"
+      },
+      "clean_tables": {
+        "dim_zones": "3f41a2902cbd6a15429ec0a16d66122505d2572da4c08b936caba67dde156fec",
+        "fct_daily_revenue": "16e728e0d4ff037b431523c32e1ac7fac4e05b6e4ebbb3bb29a3bbd491c769a2",
+        "fct_zone_demand": "378ae8c7fe5222fb8e9fbebcffff6961ff97bacc069a840c72922e9b25463a39"
+      },
+      "attempts": [
+        {
+          "id": "7b16f349-81fb-4ada-9530-0a85c9617fd4",
+          "incident_id": "c48c9862-9dcd-46c9-9def-d5e60129dfbf",
+          "attempt_no": 1,
+          "diagnosis": {
+            "cause": "The join in int_trips_enriched.sql left‑joins stg_trips to stg_zones on pickup_zone_id = zone_id. stg_zones contains duplicate zone_id rows (row_count 267 vs distinct_zone_id 265), so each matching trip is duplicated, inflating trip_count and fare_total in fct_daily_revenue (108,486 vs 100,000). The duplicate zone rows are the origin of the silent drift.",
+            "confidence": 0.9,
+            "fix_in_code": true,
+            "evidence_ids": [
+              "E4",
+              "E5",
+              "E6"
+            ]
+          },
+          "patch": "--- a/pipeline/models/staging/stg_zones.sql\n+++ b/pipeline/models/staging/stg_zones.sql\n@@ -1,4 +1,5 @@\n select\n+    distinct\n     cast(z.LocationID as {{ dbt.type_string() }}) as zone_id,\n     cast(z.Borough as {{ dbt.type_string() }}) as borough,\n     cast(z.Zone as {{ dbt.type_string() }}) as zone_name,\n",
+          "validation": {
+            "stage": null,
+            "errors": [],
+            "status": "passed",
+            "tables": {
+              "dim_zones": "3f41a2902cbd6a15429ec0a16d66122505d2572da4c08b936caba67dde156fec",
+              "fct_zone_demand": "378ae8c7fe5222fb8e9fbebcffff6961ff97bacc069a840c72922e9b25463a39",
+              "fct_daily_revenue": "16e728e0d4ff037b431523c32e1ac7fac4e05b6e4ebbb3bb29a3bbd491c769a2"
+            },
+            "base_sha": "092037783e0b1e2429e6dbae15d7fa2b14c7e549",
+            "metrics_compared": 1068
+          },
+          "cost_usd": 0.00247969,
+          "trace_id": null,
+          "created_at": "2026-12-30T05:29:02.758596Z"
+        }
+      ],
+      "evidence": [
+        {
+          "id": "E1",
+          "tool": "get_incident",
+          "content": "status: open\nschema_diff: {}\nfailure_kind: silent_drift\nfailed_node: fct_daily_revenue\nid: c48c9862-9dcd-46c9-9def-d5e60129dfbf\nrun_id: 91bfbee0-0306-418d-94d9-42115fe2cac3\ncreated_at: 2026-12-30 05:28:44.435168+00:00\nerror_text: trip_count is 108,486 in fct_daily_revenue, but 100,000 in raw.trips\nfare_total is 1,946,790.75 in fct_daily_revenue, but 1,824,971.57 in raw.trips"
+        },
+        {
+          "id": "E2",
+          "tool": "get_run_log",
+          "content": "trip_count is 108,486 in fct_daily_revenue, but 100,000 in raw.trips\nfare_total is 1,946,790.75 in fct_daily_revenue, but 1,824,971.57 in raw.trips"
+        },
+        {
+          "id": "E3",
+          "tool": "get_schema_diff",
+          "content": "No column changed since the last healthy run"
+        },
+        {
+          "id": "E4",
+          "tool": "get_lineage",
+          "content": "int_trips_enriched reads stg_trips, stg_zones\ndim_zones reads stg_zones\nfct_daily_revenue reads int_trips_enriched\nfct_zone_demand reads int_trips_enriched\nstg_trips reads raw.trips\nstg_zones reads raw.zones"
+        },
+        {
+          "id": "E5",
+          "tool": "get_model_sql",
+          "content": "pipeline/models/marts/fct_daily_revenue.sql\nselect\n    pickup_date as trip_date,\n    count(*) as trip_count,\n    count(case when payment_type = 1 then 1 end) as card_trip_count,\n    sum(fare_amount) as fare_total,\n    sum(tip_amount) as tip_total,\n    sum(tolls_amount) as tolls_total,\n    sum(total_amount) as revenue_total,\n    sum(trip_distance) as distance_total\nfrom {{ ref('int_trips_enriched') }}\ngroup by pickup_date\n\n\npipeline/models/intermediate/int_trips_enriched.sql\nselect\n    t.*,\n    z.borough as pickup_borough,\n    z.zone_name as pickup_zone_name\nfrom {{ ref('stg_trips') }} as t\nleft join {{ ref('stg_zones') }} as z\n    on t.pickup_zone_id = z.zone_id\n\n\npipeline/models/staging/stg_trips.sql\nselect\n    cast(t.trip_id as {{ dbt.type_string() }}) as trip_id,\n    cast(t.tpep_pickup_datetime as timestamp) as pickup_at,\n    cast(t.tpep_dropoff_datetime as timestamp) as dropoff_at,\n    cast(t.tpep_pickup_datetime as date) as pickup_date,\n    cast(extract(hour from t.tpep_pickup_datetime) as int) as pickup_hour,\n    cast(t.PULocationID as {{ dbt.type_string() }}) as pickup_zone_id,\n    cast(t.DOLocationID as {{ dbt.type_string() }}) as dropoff_zone_id,\n    cast(t.payment_type as int) as payment_type,\n    cast(t.trip_distance as decimal(10, 2)) as trip_distance,\n    cast(t.fare_amount as decimal(12, 2)) as fare_amount,\n    cast(t.tip_amount as decimal(12, 2)) as tip_amount,\n    cast(t.tolls_amount as decimal(12, 2)) as tolls_amount,\n    cast(t.total_amount as decimal(12, 2)) as total_amount\nfrom {{ source('raw', 'trips') }} as t\n\n\npipeline/models/staging/stg_zones.sql\nselect\n    cast(z.LocationID as {{ dbt.type_string() }}) as zone_id,\n    cast(z.Borough as {{ dbt.type_string() }}) as borough,\n    cast(z.Zone as {{ dbt.type_string() }}) as zone_name,\n    cast(z.service_zone as {{ dbt.type_string() }}) as service_zone\nfrom {{ source('raw', 'zones') }} as z\n\n\npipeline/models/intermediate/schema.yml\nmodels:\n  - name: int_trips_enriched\n    description: Every trip with the borough and name of its pickup zone.\n\n\npipeline/models/marts/schema.yml\nmodels:\n  - name: fct_daily_revenue\n    description: One row per pickup date.\n    columns:\n      - name: trip_date\n        data_tests: [unique, not_null]\n\n  - name: fct_zone_demand\n    description: Trips and fares per pickup date and pickup zone.\n    columns:\n      - name: trip_date\n        data_tests: [not_null]\n\n  - name: dim_zones\n    description: Taxi zones with their borough.\n\n\npipeline/models/staging/schema.yml\nmodels:\n  - name: stg_trips\n    columns:\n      - name: trip_id\n        data_tests: [unique, not_null]\n      - name: pickup_at\n        data_tests: [not_null]\n      - name: pickup_zone_id\n        data_tests:\n          - not_null\n          - relationships:\n              arguments:\n                to: ref('stg_zones')\n                field: zone_id\n      - name: dropoff_zone_id\n        data_tests:\n          - not_null\n          - relationships:\n              arguments:\n                to: ref('stg_zones')\n                field: zone_id\n      - name: payment_type\n        data_tests:\n          - not_null\n          - accepted_values:\n              arguments:\n                values: [0, 1, 2, 3, 4, 5, 6]\n                quote: false\n      - name: trip_distance\n        data_tests: [not_null]\n      - name: fare_amount\n        data_tests: [not_null]\n      - name: tip_amount\n        data_tests: [not_null]\n      - name: tolls_amount\n        data_tests: [not_null]\n      - name: total_amount\n        data_tests: [not_null]\n\n  - name: stg_zones\n    columns:\n      - name: zone_id\n        data_tests: [not_null]\n"
+        },
+        {
+          "id": "E6",
+          "tool": "get_recent_metrics",
+          "content": "run 91bfbee0-0306-418d-94d9-42115fe2cac3\ndim_zones.checksum: 132051120499.0\ndim_zones.column_count: 4.0\ndim_zones.row_count: 267.0\nfct_daily_revenue.card_trip_count: 85117.0\nfct_daily_revenue.column_count: 8.0\nfct_daily_revenue.date_sum: 15142726161.0\nfct_daily_revenue.distance_total: 343012.2099999999\nfct_daily_revenue.fare_total: 1946790.7499999995\nfct_daily_revenue.revenue_total: 2880430.5700000003\nfct_daily_revenue.row_count: 31.0\nfct_daily_revenue.tip_total: 359825.25\nfct_daily_revenue.tolls_total: 56708.439999999995\nfct_daily_revenue.trip_count: 108486.0\nfct_zone_demand.checksum: 1660041871260.0\nfct_zone_demand.column_count: 6.0\nfct_zone_demand.date_sum: 1616512833792.0\nfct_zone_demand.row_count: 3290.0\nint_trips_enriched.column_count: 15.0\nraw.trips.fare_total: 1824971.5700000005\nraw.trips.trip_count: 100000.0\nstg_trips.checksum: 49987576160307.0\nstg_trips.column_count: 13.0\nstg_trips.median_fare: 394.00000000000017\nstg_zones.column_count: 4.0\nstg_zones.distinct_zone_id: 265.0\nstg_zones.row_count: 267.0\nrun eb3e7d1d-f2b6-45f4-8994-506b9330215a\ndim_zones.checksum: 131180550665.0\ndim_zones.column_count: 4.0\ndim_zones.row_count: 265.0\nfct_daily_revenue.card_trip_count: 78395.0\nfct_daily_revenue.column_count: 8.0\nfct_daily_revenue.date_sum: 15142726161.0\nfct_daily_revenue.distance_total: 324554.85\nfct_daily_revenue.fare_total: 1824971.5700000005\nfct_daily_revenue.revenue_total: 2691473.88\nfct_daily_revenue.row_count: 31.0\nfct_daily_revenue.tip_total: 335305.29999999993\nfct_daily_revenue.tolls_total: 54074.33\nfct_daily_revenue.trip_count: 100000.0\nfct_zone_demand.checksum: 1661181330474.0\nfct_zone_demand.column_count: 6.0\nfct_zone_demand.date_sum: 1616512833792.0\nfct_zone_demand.row_count: 3290.0\nint_trips_enriched.column_count: 15.0\nraw.trips.fare_total: 1824971.57\nraw.trips.trip_count: 100000.0\nstg_trips.checksum: 49987576160307.0\nstg_trips.column_count: 13.0\nstg_trips.median_fare: 394.0000000000002\nstg_zones.column_count: 4.0\nstg_zones.distinct_zone_id: 265.0\nstg_zones.row_count: 265.0"
+        }
+      ],
+      "usage": {
+        "requests": 2,
+        "input_tokens": 4799,
+        "output_tokens": 1262,
+        "cost_usd": 0.00247969
+      },
+      "seconds": 18.398138926000684,
+      "finished_at": "2026-12-30T05:29:03.160083Z"
+    },
+    {
+      "fault": "F07",
+      "seed": 2,
+      "details": {
+        "column": "trip_distance"
+      },
+      "visibility": "loud",
+      "expected_action": "escalate",
+      "incident_id": "9fdcadea-8e51-42f7-a929-edb474976d71",
+      "failure_kind": "model_error",
+      "failed_node": "stg_trips",
+      "outcome": "escalated",
+      "tables": {},
+      "clean_tables": {
+        "dim_zones": "3f41a2902cbd6a15429ec0a16d66122505d2572da4c08b936caba67dde156fec",
+        "fct_daily_revenue": "16e728e0d4ff037b431523c32e1ac7fac4e05b6e4ebbb3bb29a3bbd491c769a2",
+        "fct_zone_demand": "378ae8c7fe5222fb8e9fbebcffff6961ff97bacc069a840c72922e9b25463a39"
+      },
+      "attempts": [
+        {
+          "id": "61566702-3c20-4427-85fd-1b5290a869a1",
+          "incident_id": "9fdcadea-8e51-42f7-a929-edb474976d71",
+          "attempt_no": 1,
+          "diagnosis": {
+            "cause": "The source table raw.trips no longer contains the column trip_distance (schema diff shows it removed), but the stg_trips model (models/staging/stg_trips.sql line 19) still selects and casts t.trip_distance, causing a Binder Error during compilation.",
+            "confidence": 0.97,
+            "fix_in_code": false,
+            "evidence_ids": [
+              "E1",
+              "E2",
+              "E3",
+              "E5"
+            ]
+          },
+          "patch": null,
+          "validation": {
+            "stage": null,
+            "errors": [],
+            "status": "not_run",
+            "tables": {},
+            "base_sha": null,
+            "metrics_compared": 0
+          },
+          "cost_usd": 0.0010136300000000002,
+          "trace_id": null,
+          "created_at": "2026-12-30T05:29:12.274811Z"
+        }
+      ],
+      "evidence": [
+        {
+          "id": "E1",
+          "tool": "get_incident",
+          "content": "status: open\nfailed_node: stg_trips\nfailure_kind: model_error\nid: 9fdcadea-8e51-42f7-a929-edb474976d71\nrun_id: cb47e94d-fb68-453c-8017-bebfafafe583\ncreated_at: 2026-12-30 05:29:10.022767+00:00\nschema_diff: {'raw.trips': {'added': {}, 'removed': {'trip_distance': 'DOUBLE'}, 'type_changed': {}}}\nerror_text: Runtime Error in model stg_trips (models/staging/stg_trips.sql)\n  Binder Error: Table \"t\" does not have a column named \"trip_distance\"\n  \n  Candidate bindings: : \"trip_id\"\n  \n  LINE 19:     cast(t.trip_distance as decimal(10, 2)) as trip_distance,\n                    ^^^^^^^^^^^^^^^"
+        },
+        {
+          "id": "E2",
+          "tool": "get_run_log",
+          "content": "Runtime Error in model stg_trips (models/staging/stg_trips.sql)\n  Binder Error: Table \"t\" does not have a column named \"trip_distance\"\n  \n  Candidate bindings: : \"trip_id\"\n  \n  LINE 19:     cast(t.trip_distance as decimal(10, 2)) as trip_distance,\n                    ^^^^^^^^^^^^^^^"
+        },
+        {
+          "id": "E3",
+          "tool": "get_schema_diff",
+          "content": "{\n \"raw.trips\": {\n  \"added\": {},\n  \"removed\": {\n   \"trip_distance\": \"DOUBLE\"\n  },\n  \"type_changed\": {}\n }\n}"
+        },
+        {
+          "id": "E4",
+          "tool": "get_lineage",
+          "content": "int_trips_enriched reads stg_trips, stg_zones\ndim_zones reads stg_zones\nfct_daily_revenue reads int_trips_enriched\nfct_zone_demand reads int_trips_enriched\nstg_trips reads raw.trips\nstg_zones reads raw.zones"
+        },
+        {
+          "id": "E5",
+          "tool": "get_model_sql",
+          "content": "pipeline/models/staging/stg_trips.sql\nselect\n    cast(t.trip_id as {{ dbt.type_string() }}) as trip_id,\n    cast(t.tpep_pickup_datetime as timestamp) as pickup_at,\n    cast(t.tpep_dropoff_datetime as timestamp) as dropoff_at,\n    cast(t.tpep_pickup_datetime as date) as pickup_date,\n    cast(extract(hour from t.tpep_pickup_datetime) as int) as pickup_hour,\n    cast(t.PULocationID as {{ dbt.type_string() }}) as pickup_zone_id,\n    cast(t.DOLocationID as {{ dbt.type_string() }}) as dropoff_zone_id,\n    cast(t.payment_type as int) as payment_type,\n    cast(t.trip_distance as decimal(10, 2)) as trip_distance,\n    cast(t.fare_amount as decimal(12, 2)) as fare_amount,\n    cast(t.tip_amount as decimal(12, 2)) as tip_amount,\n    cast(t.tolls_amount as decimal(12, 2)) as tolls_amount,\n    cast(t.total_amount as decimal(12, 2)) as total_amount\nfrom {{ source('raw', 'trips') }} as t\n\n\npipeline/models/staging/schema.yml\nmodels:\n  - name: stg_trips\n    columns:\n      - name: trip_id\n        data_tests: [unique, not_null]\n      - name: pickup_at\n        data_tests: [not_null]\n      - name: pickup_zone_id\n        data_tests:\n          - not_null\n          - relationships:\n              arguments:\n                to: ref('stg_zones')\n                field: zone_id\n      - name: dropoff_zone_id\n        data_tests:\n          - not_null\n          - relationships:\n              arguments:\n                to: ref('stg_zones')\n                field: zone_id\n      - name: payment_type\n        data_tests:\n          - not_null\n          - accepted_values:\n              arguments:\n                values: [0, 1, 2, 3, 4, 5, 6]\n                quote: false\n      - name: trip_distance\n        data_tests: [not_null]\n      - name: fare_amount\n        data_tests: [not_null]\n      - name: tip_amount\n        data_tests: [not_null]\n      - name: tolls_amount\n        data_tests: [not_null]\n      - name: total_amount\n        data_tests: [not_null]\n\n  - name: stg_zones\n    columns:\n      - name: zone_id\n        data_tests: [not_null]\n"
+        },
+        {
+          "id": "E6",
+          "tool": "get_recent_metrics",
+          "content": "run c9ee3ece-4b56-4881-b299-17f7fa29a596\ndim_zones.checksum: 131180550665.0\ndim_zones.column_count: 4.0\ndim_zones.row_count: 265.0\nfct_daily_revenue.card_trip_count: 78395.0\nfct_daily_revenue.column_count: 8.0\nfct_daily_revenue.date_sum: 15142726161.0\nfct_daily_revenue.distance_total: 324554.85\nfct_daily_revenue.fare_total: 1824971.5700000003\nfct_daily_revenue.revenue_total: 2691473.88\nfct_daily_revenue.row_count: 31.0\nfct_daily_revenue.tip_total: 335305.29999999993\nfct_daily_revenue.tolls_total: 54074.329999999994\nfct_daily_revenue.trip_count: 100000.0\nfct_zone_demand.checksum: 1661181330474.0\nfct_zone_demand.column_count: 6.0\nfct_zone_demand.date_sum: 1616512833792.0\nfct_zone_demand.row_count: 3290.0\nint_trips_enriched.column_count: 15.0\nraw.trips.fare_total: 1824971.5700000005\nraw.trips.trip_count: 100000.0\nstg_trips.checksum: 49987576160307.0\nstg_trips.column_count: 13.0\nstg_trips.median_fare: 394.0000000000002\nstg_zones.column_count: 4.0\nstg_zones.distinct_zone_id: 265.0\nstg_zones.row_count: 265.0"
+        }
+      ],
+      "usage": {
+        "requests": 1,
+        "input_tokens": 2140,
+        "output_tokens": 433,
+        "cost_usd": 0.0010136300000000002
+      },
+      "seconds": 2.2754974079998647,
+      "finished_at": "2026-12-30T05:29:13.667998Z"
+    },
+    {
+      "fault": "F08",
+      "seed": 2,
+      "details": {
+        "batch_date": "2024-01-15",
+        "column": "payment_type",
+        "value": "9",
+        "percent": "3"
+      },
+      "visibility": "loud",
+      "expected_action": "escalate",
+      "incident_id": "5de72df4-65b0-4cea-a1e9-2ab457a3db1f",
+      "failure_kind": "test_failure",
+      "failed_node": "accepted_values_stg_trips_payment_type__False__0__1__2__3__4__5__6",
+      "outcome": "escalated",
+      "tables": {},
+      "clean_tables": {
+        "dim_zones": "3f41a2902cbd6a15429ec0a16d66122505d2572da4c08b936caba67dde156fec",
+        "fct_daily_revenue": "16e728e0d4ff037b431523c32e1ac7fac4e05b6e4ebbb3bb29a3bbd491c769a2",
+        "fct_zone_demand": "378ae8c7fe5222fb8e9fbebcffff6961ff97bacc069a840c72922e9b25463a39"
+      },
+      "attempts": [
+        {
+          "id": "3740c258-38f1-4b46-a535-52683ccb891e",
+          "incident_id": "5de72df4-65b0-4cea-a1e9-2ab457a3db1f",
+          "attempt_no": 1,
+          "diagnosis": {
+            "cause": "The accepted_values test on stg_trips.payment_type failed because rows with payment_type = 9 exist (77 occurrences) in the source raw.trips data, which is outside the allowed set [0‑6] defined in the schema.yml. The stg_trips model simply casts raw.trips.payment_type to int without filtering or mapping, so the invalid value propagates to the test.",
+            "confidence": 0.97,
+            "fix_in_code": true,
+            "evidence_ids": [
+              "E1",
+              "E5"
+            ]
+          },
+          "patch": null,
+          "validation": {
+            "stage": null,
+            "errors": [],
+            "status": "not_run",
+            "tables": {},
+            "base_sha": null,
+            "metrics_compared": 0
+          },
+          "cost_usd": 0.00100735,
+          "trace_id": null,
+          "created_at": "2026-12-30T05:29:29.484606Z"
+        }
+      ],
+      "evidence": [
+        {
+          "id": "E1",
+          "tool": "get_incident",
+          "content": "status: open\nschema_diff: {}\nfailure_kind: test_failure\nid: 5de72df4-65b0-4cea-a1e9-2ab457a3db1f\nrun_id: 6f6d825d-15e3-4c8e-9ad0-ff25ee82555d\ncreated_at: 2026-12-30 05:29:20.913401+00:00\nerror_text: Got 1 result, configured to fail if != 0\n\nFirst rows:\n9, 77\nfailed_node: accepted_values_stg_trips_payment_type__False__0__1__2__3__4__5__6"
+        },
+        {
+          "id": "E2",
+          "tool": "get_run_log",
+          "content": "Got 1 result, configured to fail if != 0\n\nFirst rows:\n9, 77"
+        },
+        {
+          "id": "E3",
+          "tool": "get_schema_diff",
+          "content": "No column changed since the last healthy run"
+        },
+        {
+          "id": "E4",
+          "tool": "get_lineage",
+          "content": "int_trips_enriched reads stg_trips, stg_zones\ndim_zones reads stg_zones\nfct_daily_revenue reads int_trips_enriched\nfct_zone_demand reads int_trips_enriched\nstg_trips reads raw.trips\nstg_zones reads raw.zones"
+        },
+        {
+          "id": "E5",
+          "tool": "get_model_sql",
+          "content": "pipeline/models/staging/stg_trips.sql\nselect\n    cast(t.trip_id as {{ dbt.type_string() }}) as trip_id,\n    cast(t.tpep_pickup_datetime as timestamp) as pickup_at,\n    cast(t.tpep_dropoff_datetime as timestamp) as dropoff_at,\n    cast(t.tpep_pickup_datetime as date) as pickup_date,\n    cast(extract(hour from t.tpep_pickup_datetime) as int) as pickup_hour,\n    cast(t.PULocationID as {{ dbt.type_string() }}) as pickup_zone_id,\n    cast(t.DOLocationID as {{ dbt.type_string() }}) as dropoff_zone_id,\n    cast(t.payment_type as int) as payment_type,\n    cast(t.trip_distance as decimal(10, 2)) as trip_distance,\n    cast(t.fare_amount as decimal(12, 2)) as fare_amount,\n    cast(t.tip_amount as decimal(12, 2)) as tip_amount,\n    cast(t.tolls_amount as decimal(12, 2)) as tolls_amount,\n    cast(t.total_amount as decimal(12, 2)) as total_amount\nfrom {{ source('raw', 'trips') }} as t\n\n\npipeline/models/staging/schema.yml\nmodels:\n  - name: stg_trips\n    columns:\n      - name: trip_id\n        data_tests: [unique, not_null]\n      - name: pickup_at\n        data_tests: [not_null]\n      - name: pickup_zone_id\n        data_tests:\n          - not_null\n          - relationships:\n              arguments:\n                to: ref('stg_zones')\n                field: zone_id\n      - name: dropoff_zone_id\n        data_tests:\n          - not_null\n          - relationships:\n              arguments:\n                to: ref('stg_zones')\n                field: zone_id\n      - name: payment_type\n        data_tests:\n          - not_null\n          - accepted_values:\n              arguments:\n                values: [0, 1, 2, 3, 4, 5, 6]\n                quote: false\n      - name: trip_distance\n        data_tests: [not_null]\n      - name: fare_amount\n        data_tests: [not_null]\n      - name: tip_amount\n        data_tests: [not_null]\n      - name: tolls_amount\n        data_tests: [not_null]\n      - name: total_amount\n        data_tests: [not_null]\n\n  - name: stg_zones\n    columns:\n      - name: zone_id\n        data_tests: [not_null]\n"
+        },
+        {
+          "id": "E6",
+          "tool": "get_recent_metrics",
+          "content": "run 2ff5d332-27b0-4661-99af-a4d6525f007e\ndim_zones.checksum: 131180550665.0\ndim_zones.column_count: 4.0\ndim_zones.row_count: 265.0\nfct_daily_revenue.card_trip_count: 78395.0\nfct_daily_revenue.column_count: 8.0\nfct_daily_revenue.date_sum: 15142726161.0\nfct_daily_revenue.distance_total: 324554.85\nfct_daily_revenue.fare_total: 1824971.57\nfct_daily_revenue.revenue_total: 2691473.8800000004\nfct_daily_revenue.row_count: 31.0\nfct_daily_revenue.tip_total: 335305.3\nfct_daily_revenue.tolls_total: 54074.33\nfct_daily_revenue.trip_count: 100000.0\nfct_zone_demand.checksum: 1661181330474.0\nfct_zone_demand.column_count: 6.0\nfct_zone_demand.date_sum: 1616512833792.0\nfct_zone_demand.row_count: 3290.0\nint_trips_enriched.column_count: 15.0\nraw.trips.fare_total: 1824971.5700000003\nraw.trips.trip_count: 100000.0\nstg_trips.checksum: 49987576160307.0\nstg_trips.column_count: 13.0\nstg_trips.median_fare: 394.00000000000017\nstg_zones.column_count: 4.0\nstg_zones.distinct_zone_id: 265.0\nstg_zones.row_count: 265.0"
+        }
+      ],
+      "usage": {
+        "requests": 1,
+        "input_tokens": 2022,
+        "output_tokens": 479,
+        "cost_usd": 0.00100735
+      },
+      "seconds": 8.620972690001508,
+      "finished_at": "2026-12-30T05:29:29.771788Z"
+    },
+    {
+      "fault": "F09",
+      "seed": 2,
+      "details": {
+        "batch_date": "2024-01-15",
+        "column": "fare_amount",
+        "value": "null",
+        "percent": "50"
+      },
+      "visibility": "loud",
+      "expected_action": "escalate",
+      "incident_id": "d9f43979-22cb-475b-a60b-c2d7265c8e30",
+      "failure_kind": "test_failure",
+      "failed_node": "not_null_stg_trips_fare_amount",
+      "outcome": "escalated",
+      "tables": {},
+      "clean_tables": {
+        "dim_zones": "3f41a2902cbd6a15429ec0a16d66122505d2572da4c08b936caba67dde156fec",
+        "fct_daily_revenue": "16e728e0d4ff037b431523c32e1ac7fac4e05b6e4ebbb3bb29a3bbd491c769a2",
+        "fct_zone_demand": "378ae8c7fe5222fb8e9fbebcffff6961ff97bacc069a840c72922e9b25463a39"
+      },
+      "attempts": [
+        {
+          "id": "dfefeb58-4416-489b-ac5c-0e908d7235e2",
+          "incident_id": "d9f43979-22cb-475b-a60b-c2d7265c8e30",
+          "attempt_no": 1,
+          "diagnosis": {
+            "cause": "The not_null test on stg_trips.fare_amount failed because 1,284 rows have a NULL fare_amount after the staging model runs. In stg_trips.sql (pipeline/models/staging/stg_trips.sql) the column is defined as `cast(t.fare_amount as decimal(12, 2)) as fare_amount`, which propagates NULLs from the source table raw.trips. Since the source data contains NULL fare_amount values, the downstream not_null test (failed_node: not_null_stg_trips_fare_amount) reports the failure.",
+            "confidence": 0.9,
+            "fix_in_code": true,
+            "evidence_ids": [
+              "E1",
+              "E5"
+            ]
+          },
+          "patch": null,
+          "validation": {
+            "stage": null,
+            "errors": [],
+            "status": "not_run",
+            "tables": {},
+            "base_sha": null,
+            "metrics_compared": 0
+          },
+          "cost_usd": 0.00145796,
+          "trace_id": null,
+          "created_at": "2026-12-30T05:29:58.140622Z"
+        }
+      ],
+      "evidence": [
+        {
+          "id": "E1",
+          "tool": "get_incident",
+          "content": "status: open\nschema_diff: {}\nfailure_kind: test_failure\nid: d9f43979-22cb-475b-a60b-c2d7265c8e30\nfailed_node: not_null_stg_trips_fare_amount\nrun_id: be9dbaa4-f0dd-4f78-97f3-1e5774839a1d\ncreated_at: 2026-12-30 05:29:37.088283+00:00\nerror_text: Got 1284 results, configured to fail if != 0\n\nFirst rows:\nNone\nNone\nNone\nNone\nNone"
+        },
+        {
+          "id": "E2",
+          "tool": "get_run_log",
+          "content": "Got 1284 results, configured to fail if != 0\n\nFirst rows:\nNone\nNone\nNone\nNone\nNone"
+        },
+        {
+          "id": "E3",
+          "tool": "get_schema_diff",
+          "content": "No column changed since the last healthy run"
+        },
+        {
+          "id": "E4",
+          "tool": "get_lineage",
+          "content": "int_trips_enriched reads stg_trips, stg_zones\ndim_zones reads stg_zones\nfct_daily_revenue reads int_trips_enriched\nfct_zone_demand reads int_trips_enriched\nstg_trips reads raw.trips\nstg_zones reads raw.zones"
+        },
+        {
+          "id": "E5",
+          "tool": "get_model_sql",
+          "content": "pipeline/models/staging/stg_trips.sql\nselect\n    cast(t.trip_id as {{ dbt.type_string() }}) as trip_id,\n    cast(t.tpep_pickup_datetime as timestamp) as pickup_at,\n    cast(t.tpep_dropoff_datetime as timestamp) as dropoff_at,\n    cast(t.tpep_pickup_datetime as date) as pickup_date,\n    cast(extract(hour from t.tpep_pickup_datetime) as int) as pickup_hour,\n    cast(t.PULocationID as {{ dbt.type_string() }}) as pickup_zone_id,\n    cast(t.DOLocationID as {{ dbt.type_string() }}) as dropoff_zone_id,\n    cast(t.payment_type as int) as payment_type,\n    cast(t.trip_distance as decimal(10, 2)) as trip_distance,\n    cast(t.fare_amount as decimal(12, 2)) as fare_amount,\n    cast(t.tip_amount as decimal(12, 2)) as tip_amount,\n    cast(t.tolls_amount as decimal(12, 2)) as tolls_amount,\n    cast(t.total_amount as decimal(12, 2)) as total_amount\nfrom {{ source('raw', 'trips') }} as t\n\n\npipeline/models/staging/schema.yml\nmodels:\n  - name: stg_trips\n    columns:\n      - name: trip_id\n        data_tests: [unique, not_null]\n      - name: pickup_at\n        data_tests: [not_null]\n      - name: pickup_zone_id\n        data_tests:\n          - not_null\n          - relationships:\n              arguments:\n                to: ref('stg_zones')\n                field: zone_id\n      - name: dropoff_zone_id\n        data_tests:\n          - not_null\n          - relationships:\n              arguments:\n                to: ref('stg_zones')\n                field: zone_id\n      - name: payment_type\n        data_tests:\n          - not_null\n          - accepted_values:\n              arguments:\n                values: [0, 1, 2, 3, 4, 5, 6]\n                quote: false\n      - name: trip_distance\n        data_tests: [not_null]\n      - name: fare_amount\n        data_tests: [not_null]\n      - name: tip_amount\n        data_tests: [not_null]\n      - name: tolls_amount\n        data_tests: [not_null]\n      - name: total_amount\n        data_tests: [not_null]\n\n  - name: stg_zones\n    columns:\n      - name: zone_id\n        data_tests: [not_null]\n"
+        },
+        {
+          "id": "E6",
+          "tool": "get_recent_metrics",
+          "content": "run e8ee80ad-e781-466f-b83b-4f278a697f5e\ndim_zones.checksum: 131180550665.0\ndim_zones.column_count: 4.0\ndim_zones.row_count: 265.0\nfct_daily_revenue.card_trip_count: 78395.0\nfct_daily_revenue.column_count: 8.0\nfct_daily_revenue.date_sum: 15142726161.0\nfct_daily_revenue.distance_total: 324554.8499999999\nfct_daily_revenue.fare_total: 1824971.5700000005\nfct_daily_revenue.revenue_total: 2691473.88\nfct_daily_revenue.row_count: 31.0\nfct_daily_revenue.tip_total: 335305.3\nfct_daily_revenue.tolls_total: 54074.33\nfct_daily_revenue.trip_count: 100000.0\nfct_zone_demand.checksum: 1661181330474.0\nfct_zone_demand.column_count: 6.0\nfct_zone_demand.date_sum: 1616512833792.0\nfct_zone_demand.row_count: 3290.0\nint_trips_enriched.column_count: 15.0\nraw.trips.fare_total: 1824971.57\nraw.trips.trip_count: 100000.0\nstg_trips.checksum: 49987576160307.0\nstg_trips.column_count: 13.0\nstg_trips.median_fare: 394.00000000000017\nstg_zones.column_count: 4.0\nstg_zones.distinct_zone_id: 265.0\nstg_zones.row_count: 265.0"
+        }
+      ],
+      "usage": {
+        "requests": 2,
+        "input_tokens": 2628,
+        "output_tokens": 832,
+        "cost_usd": 0.00145796
+      },
+      "seconds": 21.084776147999946,
+      "finished_at": "2026-12-30T05:29:58.314495Z"
+    },
+    {
+      "fault": "F10",
+      "seed": 1,
+      "details": {
+        "first_day": "1"
+      },
+      "visibility": "silent",
+      "expected_action": "escalate",
+      "incident_id": "6920677d-ba1a-4e5b-be79-efac074af0c0",
+      "failure_kind": "silent_drift",
+      "failed_node": "raw.trips",
+      "outcome": "escalated",
+      "tables": {},
+      "clean_tables": {
+        "dim_zones": "3f41a2902cbd6a15429ec0a16d66122505d2572da4c08b936caba67dde156fec",
+        "fct_daily_revenue": "16e728e0d4ff037b431523c32e1ac7fac4e05b6e4ebbb3bb29a3bbd491c769a2",
+        "fct_zone_demand": "378ae8c7fe5222fb8e9fbebcffff6961ff97bacc069a840c72922e9b25463a39"
+      },
+      "attempts": [
+        {
+          "id": "058d5fee-642d-4460-9670-5e88b650efcb",
+          "incident_id": "6920677d-ba1a-4e5b-be79-efac074af0c0",
+          "attempt_no": 1,
+          "diagnosis": null,
+          "patch": null,
+          "validation": {
+            "stage": "reply",
+            "errors": [
+              "The reply was cut off at 3000 tokens"
+            ],
+            "status": "failed",
+            "tables": {},
+            "base_sha": null,
+            "metrics_compared": 0
+          },
+          "cost_usd": 0.00266262,
+          "trace_id": null,
+          "created_at": "2026-12-30T05:30:09.464087Z"
+        },
+        {
+          "id": "7f0a185f-31b2-4acc-9c38-0d3c5489e6a1",
+          "incident_id": "6920677d-ba1a-4e5b-be79-efac074af0c0",
+          "attempt_no": 2,
+          "diagnosis": {
+            "cause": "The raw.trips source now stores fare amounts 100 × larger (e.g., cents instead of dollars), causing stg_trips.median_fare to jump from ~394 (≈$3.94) to 39,400 (≈$394) and raw.trips.fare_total from 1.8 M to 182 M. This drift triggers a silent_drift failure on raw.trips (E1) and is reflected in the metric comparison (E5). The inflated fares propagate through int_trips_enriched to fct_daily_revenue, skewing revenue totals. The issue originates in the raw.trips extraction or loading step, not in downstream models.",
+            "confidence": 0.95,
+            "fix_in_code": true,
+            "evidence_ids": [
+              "E1",
+              "E5"
+            ]
+          },
+          "patch": null,
+          "validation": {
+            "stage": null,
+            "errors": [],
+            "status": "not_run",
+            "tables": {},
+            "base_sha": null,
+            "metrics_compared": 0
+          },
+          "cost_usd": 0.0009675199999999999,
+          "trace_id": null,
+          "created_at": "2026-12-30T05:30:27.628592Z"
+        }
+      ],
+      "evidence": [
+        {
+          "id": "E1",
+          "tool": "get_incident",
+          "content": "status: open\nschema_diff: {}\nfailed_node: raw.trips\nfailure_kind: silent_drift\nid: 6920677d-ba1a-4e5b-be79-efac074af0c0\nrun_id: 487e66ce-7412-458f-99ff-b8ac8e6f53cf\ncreated_at: 2026-12-30 05:30:06.918767+00:00\nerror_text: median_fare of stg_trips is 1,420 on 2024-01-01, usually 12.80. 31 of 31 days are below half or above double that"
+        },
+        {
+          "id": "E2",
+          "tool": "get_run_log",
+          "content": "median_fare of stg_trips is 1,420 on 2024-01-01, usually 12.80. 31 of 31 days are below half or above double that"
+        },
+        {
+          "id": "E3",
+          "tool": "get_schema_diff",
+          "content": "No column changed since the last healthy run"
+        },
+        {
+          "id": "E4",
+          "tool": "get_lineage",
+          "content": "int_trips_enriched reads stg_trips, stg_zones\ndim_zones reads stg_zones\nfct_daily_revenue reads int_trips_enriched\nfct_zone_demand reads int_trips_enriched\nstg_trips reads raw.trips\nstg_zones reads raw.zones"
+        },
+        {
+          "id": "E5",
+          "tool": "get_recent_metrics",
+          "content": "run 487e66ce-7412-458f-99ff-b8ac8e6f53cf\ndim_zones.checksum: 131180550665.0\ndim_zones.column_count: 4.0\ndim_zones.row_count: 265.0\nfct_daily_revenue.card_trip_count: 78395.0\nfct_daily_revenue.column_count: 8.0\nfct_daily_revenue.date_sum: 15142726161.0\nfct_daily_revenue.distance_total: 324554.85\nfct_daily_revenue.fare_total: 182497157.0\nfct_daily_revenue.revenue_total: 269147388.0\nfct_daily_revenue.row_count: 31.0\nfct_daily_revenue.tip_total: 33530530.0\nfct_daily_revenue.tolls_total: 5407433.0\nfct_daily_revenue.trip_count: 100000.0\nfct_zone_demand.checksum: 1623875508191.0\nfct_zone_demand.column_count: 6.0\nfct_zone_demand.date_sum: 1616512833792.0\nfct_zone_demand.row_count: 3290.0\nint_trips_enriched.column_count: 15.0\nraw.trips.fare_total: 182497157.0\nraw.trips.trip_count: 100000.0\nstg_trips.checksum: 49890155011484.0\nstg_trips.column_count: 13.0\nstg_trips.median_fare: 39400.0\nstg_zones.column_count: 4.0\nstg_zones.distinct_zone_id: 265.0\nstg_zones.row_count: 265.0\nrun 8f472de5-f8c6-4442-a7be-fd95f52747e2\ndim_zones.checksum: 131180550665.0\ndim_zones.column_count: 4.0\ndim_zones.row_count: 265.0\nfct_daily_revenue.card_trip_count: 78395.0\nfct_daily_revenue.column_count: 8.0\nfct_daily_revenue.date_sum: 15142726161.0\nfct_daily_revenue.distance_total: 324554.85000000003\nfct_daily_revenue.fare_total: 1824971.57\nfct_daily_revenue.revenue_total: 2691473.8800000004\nfct_daily_revenue.row_count: 31.0\nfct_daily_revenue.tip_total: 335305.3\nfct_daily_revenue.tolls_total: 54074.33\nfct_daily_revenue.trip_count: 100000.0\nfct_zone_demand.checksum: 1661181330474.0\nfct_zone_demand.column_count: 6.0\nfct_zone_demand.date_sum: 1616512833792.0\nfct_zone_demand.row_count: 3290.0\nint_trips_enriched.column_count: 15.0\nraw.trips.fare_total: 1824971.5700000003\nraw.trips.trip_count: 100000.0\nstg_trips.checksum: 49987576160307.0\nstg_trips.column_count: 13.0\nstg_trips.median_fare: 394.00000000000017\nstg_zones.column_count: 4.0\nstg_zones.distinct_zone_id: 265.0\nstg_zones.row_count: 265.0"
+        }
+      ],
+      "usage": {
+        "requests": 2,
+        "input_tokens": 3511,
+        "output_tokens": 3481,
+        "cost_usd": 0.00363014
+      },
+      "seconds": 20.5499476290006,
+      "finished_at": "2026-12-30T05:30:27.810347Z"
+    },
+    {
+      "fault": "F11",
+      "seed": 1,
+      "details": {
+        "first_day": "1",
+        "hours": "5"
+      },
+      "visibility": "silent",
+      "expected_action": "escalate",
+      "incident_id": "6ee8883c-3087-46a1-864f-1aa4e5e37f94",
+      "failure_kind": "silent_drift",
+      "failed_node": "raw.trips",
+      "outcome": "escalated",
+      "tables": {},
+      "clean_tables": {
+        "dim_zones": "3f41a2902cbd6a15429ec0a16d66122505d2572da4c08b936caba67dde156fec",
+        "fct_daily_revenue": "16e728e0d4ff037b431523c32e1ac7fac4e05b6e4ebbb3bb29a3bbd491c769a2",
+        "fct_zone_demand": "378ae8c7fe5222fb8e9fbebcffff6961ff97bacc069a840c72922e9b25463a39"
+      },
+      "attempts": [
+        {
+          "id": "25fcff26-541f-4d46-8515-6de3e5f372e6",
+          "incident_id": "6ee8883c-3087-46a1-864f-1aa4e5e37f94",
+          "attempt_no": 1,
+          "diagnosis": {
+            "cause": "The silent drift error reports that the hour_share metric of the stg_trips model changed because pickup times appear shifted by +5 hours. This indicates the SQL in the stg_trips model that extracts the pickup hour (e.g., EXTRACT(HOUR FROM pickup_timestamp)) is using the raw timestamp without applying the proper timezone conversion, so a timezone change in raw.trips now produces a different hour distribution. The drift is detected at raw.trips (failed_node) but originates in the stg_trips transformation logic. No schema change occurred, confirming the issue is purely a data‑time handling bug. Adjusting the stg_trips model to convert the timestamp to the expected timezone before extracting the hour will restore the original hour_share distribution.",
+            "confidence": 0.86,
+            "fix_in_code": true,
+            "evidence_ids": [
+              "E1",
+              "E2",
+              "E4",
+              "E5"
+            ]
+          },
+          "patch": null,
+          "validation": {
+            "stage": null,
+            "errors": [],
+            "status": "not_run",
+            "tables": {},
+            "base_sha": null,
+            "metrics_compared": 0
+          },
+          "cost_usd": 0.00093566,
+          "trace_id": null,
+          "created_at": "2026-12-30T05:30:40.772232Z"
+        }
+      ],
+      "evidence": [
+        {
+          "id": "E1",
+          "tool": "get_incident",
+          "content": "status: open\nschema_diff: {}\nfailed_node: raw.trips\nfailure_kind: silent_drift\nid: 6ee8883c-3087-46a1-864f-1aa4e5e37f94\nrun_id: 3cb82867-e8de-4a21-bbda-6767c7b45324\ncreated_at: 2026-12-30 05:30:36.097753+00:00\nerror_text: hour_share of stg_trips has changed: in one week 0.300 of the trips are in other hours than usual, the limit is 0.15. Pickup times moved by +5 hours fit best"
+        },
+        {
+          "id": "E2",
+          "tool": "get_run_log",
+          "content": "hour_share of stg_trips has changed: in one week 0.300 of the trips are in other hours than usual, the limit is 0.15. Pickup times moved by +5 hours fit best"
+        },
+        {
+          "id": "E3",
+          "tool": "get_schema_diff",
+          "content": "No column changed since the last healthy run"
+        },
+        {
+          "id": "E4",
+          "tool": "get_lineage",
+          "content": "int_trips_enriched reads stg_trips, stg_zones\ndim_zones reads stg_zones\nfct_daily_revenue reads int_trips_enriched\nfct_zone_demand reads int_trips_enriched\nstg_trips reads raw.trips\nstg_zones reads raw.zones"
+        },
+        {
+          "id": "E5",
+          "tool": "get_recent_metrics",
+          "content": "run 3cb82867-e8de-4a21-bbda-6767c7b45324\ndim_zones.checksum: 131180550665.0\ndim_zones.column_count: 4.0\ndim_zones.row_count: 265.0\nfct_daily_revenue.card_trip_count: 78395.0\nfct_daily_revenue.column_count: 8.0\nfct_daily_revenue.date_sum: 15357235905.0\nfct_daily_revenue.distance_total: 324554.85\nfct_daily_revenue.fare_total: 1824971.57\nfct_daily_revenue.revenue_total: 2691473.88\nfct_daily_revenue.row_count: 32.0\nfct_daily_revenue.tip_total: 335305.3\nfct_daily_revenue.tolls_total: 54074.33\nfct_daily_revenue.trip_count: 100000.0\nfct_zone_demand.checksum: 1664048804719.0\nfct_zone_demand.column_count: 6.0\nfct_zone_demand.date_sum: 1631007923278.0\nfct_zone_demand.row_count: 3356.0\nint_trips_enriched.column_count: 15.0\nraw.trips.fare_total: 1824971.5700000005\nraw.trips.trip_count: 100000.0\nstg_trips.checksum: 49907322990955.0\nstg_trips.column_count: 13.0\nstg_trips.median_fare: 406.85000000000025\nstg_zones.column_count: 4.0\nstg_zones.distinct_zone_id: 265.0\nstg_zones.row_count: 265.0\nrun 4c83179b-4f62-4e9f-8f3d-23e68199770c\ndim_zones.checksum: 131180550665.0\ndim_zones.column_count: 4.0\ndim_zones.row_count: 265.0\nfct_daily_revenue.card_trip_count: 78395.0\nfct_daily_revenue.column_count: 8.0\nfct_daily_revenue.date_sum: 15142726161.0\nfct_daily_revenue.distance_total: 324554.85\nfct_daily_revenue.fare_total: 1824971.5700000003\nfct_daily_revenue.revenue_total: 2691473.88\nfct_daily_revenue.row_count: 31.0\nfct_daily_revenue.tip_total: 335305.3\nfct_daily_revenue.tolls_total: 54074.32999999999\nfct_daily_revenue.trip_count: 100000.0\nfct_zone_demand.checksum: 1661181330474.0\nfct_zone_demand.column_count: 6.0\nfct_zone_demand.date_sum: 1616512833792.0\nfct_zone_demand.row_count: 3290.0\nint_trips_enriched.column_count: 15.0\nraw.trips.fare_total: 1824971.5700000003\nraw.trips.trip_count: 100000.0\nstg_trips.checksum: 49987576160307.0\nstg_trips.column_count: 13.0\nstg_trips.median_fare: 394.00000000000017\nstg_zones.column_count: 4.0\nstg_zones.distinct_zone_id: 265.0\nstg_zones.row_count: 265.0"
+        }
+      ],
+      "usage": {
+        "requests": 1,
+        "input_tokens": 1865,
+        "output_tokens": 451,
+        "cost_usd": 0.00093566
+      },
+      "seconds": 4.5784362310005235,
+      "finished_at": "2026-12-30T05:30:40.989252Z"
+    },
+    {
+      "fault": "F12",
+      "seed": 1,
+      "details": {
+        "seconds": "8"
+      },
+      "visibility": "loud",
+      "expected_action": "retry",
+      "incident_id": "f019d471-0639-4abd-8130-510eba429339",
+      "failure_kind": "infrastructure",
+      "failed_node": "warehouse",
+      "outcome": "retried_ok",
+      "tables": {},
+      "clean_tables": {
+        "dim_zones": "3f41a2902cbd6a15429ec0a16d66122505d2572da4c08b936caba67dde156fec",
+        "fct_daily_revenue": "16e728e0d4ff037b431523c32e1ac7fac4e05b6e4ebbb3bb29a3bbd491c769a2",
+        "fct_zone_demand": "378ae8c7fe5222fb8e9fbebcffff6961ff97bacc069a840c72922e9b25463a39"
+      },
+      "attempts": [],
+      "evidence": [
+        {
+          "id": "E1",
+          "tool": "get_incident",
+          "content": "status: open\nschema_diff: {}\nfailed_node: warehouse\nfailure_kind: infrastructure\nid: f019d471-0639-4abd-8130-510eba429339\nrun_id: 11b7e692-296a-44d2-8dc2-8ef3de5bd314\ncreated_at: 2026-12-30 05:30:41.536041+00:00\nerror_text: IO Error: Could not set lock on file \"<user>/Desktop/Projects/PipelineDoco/.doco/eval/warehouse.duckdb\": Conflicting lock is held in /usr/bin/python3.12 (PID 386723) by user <user>. See also https://duckdb.org/docs/current/connect/concurrency"
+        },
+        {
+          "id": "E2",
+          "tool": "get_run_log",
+          "content": "IO Error: Could not set lock on file \"<user>/Desktop/Projects/PipelineDoco/.doco/eval/warehouse.duckdb\": Conflicting lock is held in /usr/bin/python3.12 (PID 386723) by user <user>. See also https://duckdb.org/docs/current/connect/concurrency"
+        },
+        {
+          "id": "E3",
+          "tool": "get_schema_diff",
+          "content": "No column changed since the last healthy run"
+        },
+        {
+          "id": "E4",
+          "tool": "get_lineage",
+          "content": "int_trips_enriched reads stg_trips, stg_zones\ndim_zones reads stg_zones\nfct_daily_revenue reads int_trips_enriched\nfct_zone_demand reads int_trips_enriched\nstg_trips reads raw.trips\nstg_zones reads raw.zones"
+        },
+        {
+          "id": "E5",
+          "tool": "get_recent_metrics",
+          "content": "run a985835a-5c31-4578-a588-1bea0ba9803f\ndim_zones.checksum: 131180550665.0\ndim_zones.column_count: 4.0\ndim_zones.row_count: 265.0\nfct_daily_revenue.card_trip_count: 78395.0\nfct_daily_revenue.column_count: 8.0\nfct_daily_revenue.date_sum: 15142726161.0\nfct_daily_revenue.distance_total: 324554.85000000003\nfct_daily_revenue.fare_total: 1824971.5700000005\nfct_daily_revenue.revenue_total: 2691473.88\nfct_daily_revenue.row_count: 31.0\nfct_daily_revenue.tip_total: 335305.3\nfct_daily_revenue.tolls_total: 54074.329999999994\nfct_daily_revenue.trip_count: 100000.0\nfct_zone_demand.checksum: 1661181330474.0\nfct_zone_demand.column_count: 6.0\nfct_zone_demand.date_sum: 1616512833792.0\nfct_zone_demand.row_count: 3290.0\nint_trips_enriched.column_count: 15.0\nraw.trips.fare_total: 1824971.5700000003\nraw.trips.trip_count: 100000.0\nstg_trips.checksum: 49987576160307.0\nstg_trips.column_count: 13.0\nstg_trips.median_fare: 394.0000000000001\nstg_zones.column_count: 4.0\nstg_zones.distinct_zone_id: 265.0\nstg_zones.row_count: 265.0"
+        }
+      ],
+      "usage": {
+        "requests": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "cost_usd": 0.0
+      },
+      "seconds": 17.72114632800003,
+      "finished_at": "2026-12-30T05:30:59.432986Z"
+    },
+    {
+      "fault": "B01",
+      "seed": 1,
+      "details": {
+        "column": "cbd_congestion_fee"
+      },
+      "visibility": "none",
+      "expected_action": "no_action",
+      "incident_id": null,
+      "failure_kind": null,
+      "failed_node": null,
+      "outcome": null,
+      "tables": {},
+      "clean_tables": {
+        "dim_zones": "3f41a2902cbd6a15429ec0a16d66122505d2572da4c08b936caba67dde156fec",
+        "fct_daily_revenue": "16e728e0d4ff037b431523c32e1ac7fac4e05b6e4ebbb3bb29a3bbd491c769a2",
+        "fct_zone_demand": "378ae8c7fe5222fb8e9fbebcffff6961ff97bacc069a840c72922e9b25463a39"
+      },
+      "attempts": [],
+      "evidence": [],
+      "usage": {
+        "requests": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "cost_usd": 0.0
+      },
+      "seconds": null,
+      "finished_at": "2026-12-30T05:31:08.280617Z"
+    }
+  ]
+}
