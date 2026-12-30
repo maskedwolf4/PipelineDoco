@@ -1,0 +1,1190 @@
+{
+  "git_sha": "1c882a6d66fac3cf26b5c7ec00066de893bcf54d",
+  "code_id": "a4fa17a030f2445869ce664f061828628a55f83040dbbeca903ccd82ee19d2bf",
+  "split": "selected",
+  "variant": "rag",
+  "model": "openai/gpt-oss-120b",
+  "settings": {
+    "MAX_ATTEMPTS": "3",
+    "EMBEDDING_MODEL": "BAAI/bge-small-en-v1.5",
+    "TRIAGE_CHAMPION": "finetuned 1",
+    "TRIAGE_MIN_CONFIDENCE": "0.6"
+  },
+  "cases": 13,
+  "metrics": {
+    "fix_rate": 1.0,
+    "wrong_fix_rate": 0.0,
+    "triage_accuracy": 1.0,
+    "silent_recall": 1.0,
+    "false_alarm_rate": 0.0,
+    "cost_per_incident_usd": 0.001619196153846154,
+    "median_seconds": 19.669899856000484
+  },
+  "counts": {
+    "fix_rate": [
+      5,
+      5
+    ],
+    "wrong_fix_rate": [
+      0,
+      5
+    ],
+    "triage_accuracy": [
+      12,
+      12
+    ],
+    "silent_recall": [
+      3,
+      3
+    ],
+    "false_alarm_rate": [
+      0,
+      1
+    ]
+  },
+  "results": [
+    {
+      "fault": "F01",
+      "seed": 2,
+      "details": {
+        "column": "tpep_pickup_datetime",
+        "new_name": "pickup_datetime"
+      },
+      "visibility": "loud",
+      "expected_action": "fix",
+      "incident_id": "9b8abebe-784b-4486-872f-6179b68ed05e",
+      "failure_kind": "model_error",
+      "failed_node": "stg_trips",
+      "outcome": "pr_opened",
+      "tables": {
+        "dim_zones": "3f41a2902cbd6a15429ec0a16d66122505d2572da4c08b936caba67dde156fec",
+        "fct_zone_demand": "378ae8c7fe5222fb8e9fbebcffff6961ff97bacc069a840c72922e9b25463a39",
+        "fct_daily_revenue": "16e728e0d4ff037b431523c32e1ac7fac4e05b6e4ebbb3bb29a3bbd491c769a2"
+      },
+      "clean_tables": {
+        "dim_zones": "3f41a2902cbd6a15429ec0a16d66122505d2572da4c08b936caba67dde156fec",
+        "fct_daily_revenue": "16e728e0d4ff037b431523c32e1ac7fac4e05b6e4ebbb3bb29a3bbd491c769a2",
+        "fct_zone_demand": "378ae8c7fe5222fb8e9fbebcffff6961ff97bacc069a840c72922e9b25463a39"
+      },
+      "attempts": [
+        {
+          "id": "e2b1c3ad-437b-4a55-8491-ef4b12cd1383",
+          "incident_id": "9b8abebe-784b-4486-872f-6179b68ed05e",
+          "attempt_no": 1,
+          "diagnosis": {
+            "cause": "The source table raw.trips renamed column \"tpep_pickup_datetime\" to \"pickup_datetime\" (see schema diff E3). The staging model stg_trips still selects \"t.tpep_pickup_datetime\" (line 12 in models/staging/stg_trips.sql, E5), so the binder cannot find the column, causing a Runtime/Binder Error (E1, E2).",
+            "confidence": 0.97,
+            "fix_in_code": true,
+            "evidence_ids": [
+              "E1",
+              "E2",
+              "E5",
+              "E3"
+            ]
+          },
+          "patch": "--- a/pipeline/models/staging/stg_trips.sql\n+++ b/pipeline/models/staging/stg_trips.sql\n@@ -1,9 +1,9 @@\n select\n     cast(t.trip_id as {{ dbt.type_string() }}) as trip_id,\n-    cast(t.tpep_pickup_datetime as timestamp) as pickup_at,\n+    cast(t.pickup_datetime as timestamp) as pickup_at,\n     cast(t.tpep_dropoff_datetime as timestamp) as dropoff_at,\n-    cast(t.tpep_pickup_datetime as date) as pickup_date,\n-    cast(extract(hour from t.tpep_pickup_datetime) as int) as pickup_hour,\n+    cast(t.pickup_datetime as date) as pickup_date,\n+    cast(extract(hour from t.pickup_datetime) as int) as pickup_hour,\n     cast(t.PULocationID as {{ dbt.type_string() }}) as pickup_zone_id,\n     cast(t.DOLocationID as {{ dbt.type_string() }}) as dropoff_zone_id,\n     cast(t.payment_type as int) as payment_type,\n",
+          "validation": {
+            "stage": null,
+            "errors": [],
+            "status": "passed",
+            "tables": {
+              "dim_zones": "3f41a2902cbd6a15429ec0a16d66122505d2572da4c08b936caba67dde156fec",
+              "fct_zone_demand": "378ae8c7fe5222fb8e9fbebcffff6961ff97bacc069a840c72922e9b25463a39",
+              "fct_daily_revenue": "16e728e0d4ff037b431523c32e1ac7fac4e05b6e4ebbb3bb29a3bbd491c769a2"
+            },
+            "base_sha": "1c882a6d66fac3cf26b5c7ec00066de893bcf54d",
+            "metrics_compared": 1068
+          },
+          "cost_usd": 0.0023206600000000004,
+          "trace_id": null,
+          "created_at": "2026-12-30T04:31:14.196596Z"
+        }
+      ],
+      "evidence": [
+        {
+          "id": "E1",
+          "tool": "get_incident",
+          "content": "status: open\nfailed_node: stg_trips\nfailure_kind: model_error\nid: 9b8abebe-784b-4486-872f-6179b68ed05e\nrun_id: dcc4188f-08e4-4797-88b7-5bd67611da3c\ncreated_at: 2026-12-30 04:30:59.423947+00:00\nschema_diff: {'raw.trips': {'added': {'pickup_datetime': 'TIMESTAMP'}, 'removed': {'tpep_pickup_datetime': 'TIMESTAMP'}, 'type_changed': {}}}\nerror_text: Runtime Error in model stg_trips (models/staging/stg_trips.sql)\n  Binder Error: Table \"t\" does not have a column named \"tpep_pickup_datetime\"\n  \n  Candidate bindings: : \"pickup_datetime\"\n  \n  LINE 12:     cast(t.tpep_pickup_datetime as timestamp) as pickup_at,\n                    ^^^^^^^^^^^^^^^^^^^^^^"
+        },
+        {
+          "id": "E2",
+          "tool": "get_run_log",
+          "content": "Runtime Error in model stg_trips (models/staging/stg_trips.sql)\n  Binder Error: Table \"t\" does not have a column named \"tpep_pickup_datetime\"\n  \n  Candidate bindings: : \"pickup_datetime\"\n  \n  LINE 12:     cast(t.tpep_pickup_datetime as timestamp) as pickup_at,\n                    ^^^^^^^^^^^^^^^^^^^^^^"
+        },
+        {
+          "id": "E3",
+          "tool": "get_schema_diff",
+          "content": "{\n \"raw.trips\": {\n  \"added\": {\n   \"pickup_datetime\": \"TIMESTAMP\"\n  },\n  \"removed\": {\n   \"tpep_pickup_datetime\": \"TIMESTAMP\"\n  },\n  \"type_changed\": {}\n }\n}"
+        },
+        {
+          "id": "E4",
+          "tool": "get_lineage",
+          "content": "int_trips_enriched reads stg_trips, stg_zones\ndim_zones reads stg_zones\nfct_daily_revenue reads int_trips_enriched\nfct_zone_demand reads int_trips_enriched\nstg_trips reads raw.trips\nstg_zones reads raw.zones"
+        },
+        {
+          "id": "E5",
+          "tool": "get_model_sql",
+          "content": "pipeline/models/staging/stg_trips.sql\nselect\n    cast(t.trip_id as {{ dbt.type_string() }}) as trip_id,\n    cast(t.tpep_pickup_datetime as timestamp) as pickup_at,\n    cast(t.tpep_dropoff_datetime as timestamp) as dropoff_at,\n    cast(t.tpep_pickup_datetime as date) as pickup_date,\n    cast(extract(hour from t.tpep_pickup_datetime) as int) as pickup_hour,\n    cast(t.PULocationID as {{ dbt.type_string() }}) as pickup_zone_id,\n    cast(t.DOLocationID as {{ dbt.type_string() }}) as dropoff_zone_id,\n    cast(t.payment_type as int) as payment_type,\n    cast(t.trip_distance as decimal(10, 2)) as trip_distance,\n    cast(t.fare_amount as decimal(12, 2)) as fare_amount,\n    cast(t.tip_amount as decimal(12, 2)) as tip_amount,\n    cast(t.tolls_amount as decimal(12, 2)) as tolls_amount,\n    cast(t.total_amount as decimal(12, 2)) as total_amount\nfrom {{ source('raw', 'trips') }} as t\n\n\npipeline/models/staging/schema.yml\nmodels:\n  - name: stg_trips\n    columns:\n      - name: trip_id\n        data_tests: [unique, not_null]\n      - name: pickup_at\n        data_tests: [not_null]\n      - name: pickup_zone_id\n        data_tests:\n          - not_null\n          - relationships:\n              arguments:\n                to: ref('stg_zones')\n                field: zone_id\n      - name: dropoff_zone_id\n        data_tests:\n          - not_null\n          - relationships:\n              arguments:\n                to: ref('stg_zones')\n                field: zone_id\n      - name: payment_type\n        data_tests:\n          - not_null\n          - accepted_values:\n              arguments:\n                values: [0, 1, 2, 3, 4, 5, 6]\n                quote: false\n      - name: trip_distance\n        data_tests: [not_null]\n      - name: fare_amount\n        data_tests: [not_null]\n      - name: tip_amount\n        data_tests: [not_null]\n      - name: tolls_amount\n        data_tests: [not_null]\n      - name: total_amount\n        data_tests: [not_null]\n\n  - name: stg_zones\n    columns:\n      - name: zone_id\n        data_tests: [not_null]\n"
+        },
+        {
+          "id": "E6",
+          "tool": "get_recent_metrics",
+          "content": "run 9cb5c653-a48d-4ae7-b245-376e9c2d1a9d\ndim_zones.checksum: 131180550665.0\ndim_zones.column_count: 4.0\ndim_zones.row_count: 265.0\nfct_daily_revenue.card_trip_count: 78395.0\nfct_daily_revenue.column_count: 8.0\nfct_daily_revenue.date_sum: 15142726161.0\nfct_daily_revenue.distance_total: 324554.8499999999\nfct_daily_revenue.fare_total: 1824971.5700000005\nfct_daily_revenue.revenue_total: 2691473.88\nfct_daily_revenue.row_count: 31.0\nfct_daily_revenue.tip_total: 335305.29999999993\nfct_daily_revenue.tolls_total: 54074.33\nfct_daily_revenue.trip_count: 100000.0\nfct_zone_demand.checksum: 1661181330474.0\nfct_zone_demand.column_count: 6.0\nfct_zone_demand.date_sum: 1616512833792.0\nfct_zone_demand.row_count: 3290.0\nint_trips_enriched.column_count: 15.0\nraw.trips.fare_total: 1824971.5700000005\nraw.trips.trip_count: 100000.0\nstg_trips.checksum: 49987576160307.0\nstg_trips.column_count: 13.0\nstg_trips.median_fare: 394.0000000000001\nstg_zones.column_count: 4.0\nstg_zones.distinct_zone_id: 265.0\nstg_zones.row_count: 265.0"
+        },
+        {
+          "id": "E7",
+          "tool": "search_knowledge",
+          "content": "dbt_docs | Debug errors: Invalid YAML | https://docs.getdbt.com/guides/debug-errors\ndbt wasn't able to turn your YAML into a valid dictionary.\n\n```\n$ dbt run\nRunning with dbt=1.7.1\n\nEncountered an error:\nCompilation Error\n  Error reading jaffle_shop: schema.yml - Runtime Error\n    Syntax error near line 5\n    ------------------------------\n    2  |\n    3  | models:\n    4  | - name: customers\n    5  |     columns:\n    6  |       - name: customer_id\n    7  |         d\n[trimmed]\n\nspark_errors | MULTIPLE_TIME_TRAVEL_SPEC | https://raw.githubusercontent.com/apache/spark/v4.3.0/common/utils/src/main/resources/error/error-conditions.json\nCannot specify time travel in more than one of: the '@' suffix in the table name, the time travel clause, and the read options.\nSQLSTATE 42K0E\n\nrunbooks | Reading dbt errors: Likely causes | knowledge/runbooks/reading-dbt-errors.md\n- Compilation Error: Jinja, YAML or a wrong `ref`.\n- Parser Error: SQL syntax.\n- Binder Error: a column is missing or ambiguous.\n- Catalog Error: a table or function does not exist. Often a parent was never built.\n- Conversion Error: a value does not fit its type.\n- IO Error: a file is missing, or another process has locked the database.\n- \"Got 12 results, configured to fail if !\n[trimmed]\n\ndbt_docs | Debug errors: Invalid `ref` function | https://docs.getdbt.com/guides/debug-errors\n```\n$ dbt run -s customers\nRunning with dbt=1.1.0\n\nEncountered an error:\nCompilation Error in model customers (models/customers.sql)\n  Model 'model.jaffle_shop.customers' (models/customers.sql) depends on a node named 'stg_customer' which was not found\n```\n\nDebugging\n\n- Open the `models/customers.sql` file.\n- `cmd + f` (or equivalent) for `stg_customer`. There must be a fil\n[trimmed]\n\ndbt_docs | About dbt retry command: Supported commands | https://docs.getdbt.com/reference/commands/retry\n1 of 5 START sql view model main.stg_customers ................................. [RUN]\n2 of 5 START sql view model main.stg_orders .................................... [RUN]\n3 of 5 START sql view model main.stg_payments .................................. [RUN]\n1 of 5 OK created sql view model main.stg_customers ............................ [OK in 0.06s]\n2 of 5 O\n[trimmed]"
+        }
+      ],
+      "usage": {
+        "requests": 2,
+        "input_tokens": 4330,
+        "output_tokens": 1256,
+        "cost_usd": 0.0023206600000000004
+      },
+      "seconds": 14.98527557899979,
+      "finished_at": "2026-12-30T04:31:14.642116Z"
+    },
+    {
+      "fault": "F02",
+      "seed": 3,
+      "details": {
+        "column": "trip_distance",
+        "format": "1.72 mi"
+      },
+      "visibility": "loud",
+      "expected_action": "fix",
+      "incident_id": "902c71d9-d701-49d9-8de6-17d3c3ff7141",
+      "failure_kind": "model_error",
+      "failed_node": "stg_trips",
+      "outcome": "pr_opened",
+      "tables": {
+        "dim_zones": "3f41a2902cbd6a15429ec0a16d66122505d2572da4c08b936caba67dde156fec",
+        "fct_zone_demand": "378ae8c7fe5222fb8e9fbebcffff6961ff97bacc069a840c72922e9b25463a39",
+        "fct_daily_revenue": "16e728e0d4ff037b431523c32e1ac7fac4e05b6e4ebbb3bb29a3bbd491c769a2"
+      },
+      "clean_tables": {
+        "dim_zones": "3f41a2902cbd6a15429ec0a16d66122505d2572da4c08b936caba67dde156fec",
+        "fct_daily_revenue": "16e728e0d4ff037b431523c32e1ac7fac4e05b6e4ebbb3bb29a3bbd491c769a2",
+        "fct_zone_demand": "378ae8c7fe5222fb8e9fbebcffff6961ff97bacc069a840c72922e9b25463a39"
+      },
+      "attempts": [
+        {
+          "id": "7f28c4be-14f1-48ec-a28c-51057ab35e3a",
+          "incident_id": "902c71d9-d701-49d9-8de6-17d3c3ff7141",
+          "attempt_no": 1,
+          "diagnosis": {
+            "cause": "The source column raw.trips.trip_distance changed from DOUBLE to VARCHAR and now contains values like \"2.10 mi\". In models/staging/stg_trips.sql the column is cast directly to decimal(10,2), which fails because the string includes non‑numeric characters. This conversion error stops the stg_trips model from building, propagating failure to downstream models.",
+            "confidence": 0.95,
+            "fix_in_code": true,
+            "evidence_ids": [
+              "E1",
+              "E3"
+            ]
+          },
+          "patch": "--- a/pipeline/models/staging/stg_trips.sql\n+++ b/pipeline/models/staging/stg_trips.sql\n@@ -7,7 +7,7 @@\n     cast(t.PULocationID as {{ dbt.type_string() }}) as pickup_zone_id,\n     cast(t.DOLocationID as {{ dbt.type_string() }}) as dropoff_zone_id,\n     cast(t.payment_type as int) as payment_type,\n-    cast(t.trip_distance as decimal(10, 2)) as trip_distance,\n+    cast(replace(t.trip_distance, ' mi', '') as decimal(10, 2)) as trip_distance,\n     cast(t.fare_amount as decimal(12, 2)) as fare_amount,\n     cast(t.tip_amount as decimal(12, 2)) as tip_amount,\n     cast(t.tolls_amount as decimal(12, 2)) as tolls_amount,\n",
+          "validation": {
+            "stage": null,
+            "errors": [],
+            "status": "passed",
+            "tables": {
+              "dim_zones": "3f41a2902cbd6a15429ec0a16d66122505d2572da4c08b936caba67dde156fec",
+              "fct_zone_demand": "378ae8c7fe5222fb8e9fbebcffff6961ff97bacc069a840c72922e9b25463a39",
+              "fct_daily_revenue": "16e728e0d4ff037b431523c32e1ac7fac4e05b6e4ebbb3bb29a3bbd491c769a2"
+            },
+            "base_sha": "1c882a6d66fac3cf26b5c7ec00066de893bcf54d",
+            "metrics_compared": 1068
+          },
+          "cost_usd": 0.00205219,
+          "trace_id": null,
+          "created_at": "2026-12-30T04:31:42.315956Z"
+        }
+      ],
+      "evidence": [
+        {
+          "id": "E1",
+          "tool": "get_incident",
+          "content": "status: open\nfailed_node: stg_trips\nfailure_kind: model_error\nid: 902c71d9-d701-49d9-8de6-17d3c3ff7141\nrun_id: 0fa24183-fe02-4292-8952-7214e9fba856\ncreated_at: 2026-12-30 04:31:21.536978+00:00\nschema_diff: {'raw.trips': {'added': {}, 'removed': {}, 'type_changed': {'trip_distance': ['DOUBLE', 'VARCHAR']}}}\nerror_text: Runtime Error in model stg_trips (models/staging/stg_trips.sql)\n  Conversion Error: Could not convert string \"2.10 mi\" to DECIMAL(10,2) when casting from source column trip_distance\n  \n  LINE 19:     cast(t.trip_distance as decimal(10, 2)) as trip_distance,\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^"
+        },
+        {
+          "id": "E2",
+          "tool": "get_run_log",
+          "content": "Runtime Error in model stg_trips (models/staging/stg_trips.sql)\n  Conversion Error: Could not convert string \"2.10 mi\" to DECIMAL(10,2) when casting from source column trip_distance\n  \n  LINE 19:     cast(t.trip_distance as decimal(10, 2)) as trip_distance,\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^"
+        },
+        {
+          "id": "E3",
+          "tool": "get_schema_diff",
+          "content": "{\n \"raw.trips\": {\n  \"added\": {},\n  \"removed\": {},\n  \"type_changed\": {\n   \"trip_distance\": [\n    \"DOUBLE\",\n    \"VARCHAR\"\n   ]\n  }\n }\n}"
+        },
+        {
+          "id": "E4",
+          "tool": "get_lineage",
+          "content": "int_trips_enriched reads stg_trips, stg_zones\ndim_zones reads stg_zones\nfct_daily_revenue reads int_trips_enriched\nfct_zone_demand reads int_trips_enriched\nstg_trips reads raw.trips\nstg_zones reads raw.zones"
+        },
+        {
+          "id": "E5",
+          "tool": "get_model_sql",
+          "content": "pipeline/models/staging/stg_trips.sql\nselect\n    cast(t.trip_id as {{ dbt.type_string() }}) as trip_id,\n    cast(t.tpep_pickup_datetime as timestamp) as pickup_at,\n    cast(t.tpep_dropoff_datetime as timestamp) as dropoff_at,\n    cast(t.tpep_pickup_datetime as date) as pickup_date,\n    cast(extract(hour from t.tpep_pickup_datetime) as int) as pickup_hour,\n    cast(t.PULocationID as {{ dbt.type_string() }}) as pickup_zone_id,\n    cast(t.DOLocationID as {{ dbt.type_string() }}) as dropoff_zone_id,\n    cast(t.payment_type as int) as payment_type,\n    cast(t.trip_distance as decimal(10, 2)) as trip_distance,\n    cast(t.fare_amount as decimal(12, 2)) as fare_amount,\n    cast(t.tip_amount as decimal(12, 2)) as tip_amount,\n    cast(t.tolls_amount as decimal(12, 2)) as tolls_amount,\n    cast(t.total_amount as decimal(12, 2)) as total_amount\nfrom {{ source('raw', 'trips') }} as t\n\n\npipeline/models/staging/schema.yml\nmodels:\n  - name: stg_trips\n    columns:\n      - name: trip_id\n        data_tests: [unique, not_null]\n      - name: pickup_at\n        data_tests: [not_null]\n      - name: pickup_zone_id\n        data_tests:\n          - not_null\n          - relationships:\n              arguments:\n                to: ref('stg_zones')\n                field: zone_id\n      - name: dropoff_zone_id\n        data_tests:\n          - not_null\n          - relationships:\n              arguments:\n                to: ref('stg_zones')\n                field: zone_id\n      - name: payment_type\n        data_tests:\n          - not_null\n          - accepted_values:\n              arguments:\n                values: [0, 1, 2, 3, 4, 5, 6]\n                quote: false\n      - name: trip_distance\n        data_tests: [not_null]\n      - name: fare_amount\n        data_tests: [not_null]\n      - name: tip_amount\n        data_tests: [not_null]\n      - name: tolls_amount\n        data_tests: [not_null]\n      - name: total_amount\n        data_tests: [not_null]\n\n  - name: stg_zones\n    columns:\n      - name: zone_id\n        data_tests: [not_null]\n"
+        },
+        {
+          "id": "E6",
+          "tool": "get_recent_metrics",
+          "content": "run 7aab2bf0-29ee-44c9-9877-28b5f371fe2f\ndim_zones.checksum: 131180550665.0\ndim_zones.column_count: 4.0\ndim_zones.row_count: 265.0\nfct_daily_revenue.card_trip_count: 78395.0\nfct_daily_revenue.column_count: 8.0\nfct_daily_revenue.date_sum: 15142726161.0\nfct_daily_revenue.distance_total: 324554.8499999999\nfct_daily_revenue.fare_total: 1824971.5700000005\nfct_daily_revenue.revenue_total: 2691473.88\nfct_daily_revenue.row_count: 31.0\nfct_daily_revenue.tip_total: 335305.3\nfct_daily_revenue.tolls_total: 54074.33000000001\nfct_daily_revenue.trip_count: 100000.0\nfct_zone_demand.checksum: 1661181330474.0\nfct_zone_demand.column_count: 6.0\nfct_zone_demand.date_sum: 1616512833792.0\nfct_zone_demand.row_count: 3290.0\nint_trips_enriched.column_count: 15.0\nraw.trips.fare_total: 1824971.5700000008\nraw.trips.trip_count: 100000.0\nstg_trips.checksum: 49987576160307.0\nstg_trips.column_count: 13.0\nstg_trips.median_fare: 394.0000000000002\nstg_zones.column_count: 4.0\nstg_zones.distinct_zone_id: 265.0\nstg_zones.row_count: 265.0"
+        },
+        {
+          "id": "E7",
+          "tool": "search_knowledge",
+          "content": "dbt_docs | Debug errors: Invalid YAML | https://docs.getdbt.com/guides/debug-errors\ndbt wasn't able to turn your YAML into a valid dictionary.\n\n```\n$ dbt run\nRunning with dbt=1.7.1\n\nEncountered an error:\nCompilation Error\n  Error reading jaffle_shop: schema.yml - Runtime Error\n    Syntax error near line 5\n    ------------------------------\n    2  |\n    3  | models:\n    4  | - name: customers\n    5  |     columns:\n    6  |       - name: customer_id\n    7  |         d\n[trimmed]\n\nspark_errors | INVALID_TIME_TRAVEL_TIMESTAMP_EXPR | https://raw.githubusercontent.com/apache/spark/v4.3.0/common/utils/src/main/resources/error/error-conditions.json\nThe time travel timestamp expression <expr> is invalid.\nSQLSTATE 42K0E\nINPUT: Cannot be casted to the \"TIMESTAMP\" type.\nNON_DETERMINISTIC: Must be deterministic.\nOPTION: Timestamp string in the options must be able to cast to TIMESTAMP type.\nUNEVALUABLE: Must be evaluable.\n\nrunbooks | Changed columns and types: Symptoms | knowledge/runbooks/changed-columns-and-types.md\n`Binder Error: Referenced column \"email\" not found`, `Conversion Error: Could not convert string`, or a contract error about names or types. The quiet form: a number arrives as text, so `'10'` sorts before `'9'`.\n\ndbt_docs | About dbt retry command: Supported commands | https://docs.getdbt.com/reference/commands/retry\n1 of 5 START sql view model main.stg_customers ................................. [RUN]\n2 of 5 START sql view model main.stg_orders .................................... [RUN]\n3 of 5 START sql view model main.stg_payments .................................. [RUN]\n1 of 5 OK created sql view model main.stg_customers ............................ [OK in 0.06s]\n2 of 5 O\n[trimmed]\n\nspark_errors | PARQUET_CONVERSION_FAILURE | https://raw.githubusercontent.com/apache/spark/v4.3.0/common/utils/src/main/resources/error/error-conditions.json\nUnable to create a Parquet converter for the data type <dataType> whose Parquet type is <parquetType>.\nSQLSTATE 42846\nDECIMAL: Parquet DECIMAL type can only be backed by INT32, INT64, FIXED_LEN_BYTE_ARRAY, or BINARY.\nUNSUPPORTED: Please modify the conversion making sure it is supported.\nWITHOUT_DECIMAL_METADATA\n[trimmed]"
+        }
+      ],
+      "usage": {
+        "requests": 2,
+        "input_tokens": 4291,
+        "output_tokens": 896,
+        "cost_usd": 0.00205219
+      },
+      "seconds": 20.964148508999642,
+      "finished_at": "2026-12-30T04:31:42.702841Z"
+    },
+    {
+      "fault": "F03",
+      "seed": 3,
+      "details": {
+        "batch_date": "2024-01-22",
+        "rows": "865"
+      },
+      "visibility": "loud",
+      "expected_action": "fix",
+      "incident_id": "3a2df7f0-4d04-46e9-bef2-a7d6a0d94e61",
+      "failure_kind": "test_failure",
+      "failed_node": "unique_stg_trips_trip_id",
+      "outcome": "pr_opened",
+      "tables": {
+        "dim_zones": "3f41a2902cbd6a15429ec0a16d66122505d2572da4c08b936caba67dde156fec",
+        "fct_zone_demand": "378ae8c7fe5222fb8e9fbebcffff6961ff97bacc069a840c72922e9b25463a39",
+        "fct_daily_revenue": "16e728e0d4ff037b431523c32e1ac7fac4e05b6e4ebbb3bb29a3bbd491c769a2"
+      },
+      "clean_tables": {
+        "dim_zones": "3f41a2902cbd6a15429ec0a16d66122505d2572da4c08b936caba67dde156fec",
+        "fct_daily_revenue": "16e728e0d4ff037b431523c32e1ac7fac4e05b6e4ebbb3bb29a3bbd491c769a2",
+        "fct_zone_demand": "378ae8c7fe5222fb8e9fbebcffff6961ff97bacc069a840c72922e9b25463a39"
+      },
+      "attempts": [
+        {
+          "id": "3039ea63-817c-4fa0-8e33-c1748b96165f",
+          "incident_id": "3a2df7f0-4d04-46e9-bef2-a7d6a0d94e61",
+          "attempt_no": 1,
+          "diagnosis": {
+            "cause": "The unique test on stg_trips.trip_id failed because the source table raw.trips contains duplicate trip_id values; the stg_trips model simply casts the column without deduplication, so duplicate rows propagate to the test, which returned 865 duplicate records (each with count 2).",
+            "confidence": 0.9,
+            "fix_in_code": true,
+            "evidence_ids": [
+              "E1",
+              "E5"
+            ]
+          },
+          "patch": "--- a/pipeline/models/staging/stg_trips.sql\n+++ b/pipeline/models/staging/stg_trips.sql\n@@ -13,3 +13,4 @@\n     cast(t.tolls_amount as decimal(12, 2)) as tolls_amount,\n     cast(t.total_amount as decimal(12, 2)) as total_amount\n from {{ source('raw', 'trips') }} as t\n+QUALIFY row_number() OVER (PARTITION BY t.trip_id ORDER BY t.tpep_pickup_datetime) = 1\n",
+          "validation": {
+            "stage": null,
+            "errors": [],
+            "status": "passed",
+            "tables": {
+              "dim_zones": "3f41a2902cbd6a15429ec0a16d66122505d2572da4c08b936caba67dde156fec",
+              "fct_zone_demand": "378ae8c7fe5222fb8e9fbebcffff6961ff97bacc069a840c72922e9b25463a39",
+              "fct_daily_revenue": "16e728e0d4ff037b431523c32e1ac7fac4e05b6e4ebbb3bb29a3bbd491c769a2"
+            },
+            "base_sha": "1c882a6d66fac3cf26b5c7ec00066de893bcf54d",
+            "metrics_compared": 1068
+          },
+          "cost_usd": 0.00230541,
+          "trace_id": null,
+          "created_at": "2026-12-30T04:32:20.906482Z"
+        }
+      ],
+      "evidence": [
+        {
+          "id": "E1",
+          "tool": "get_incident",
+          "content": "status: open\nschema_diff: {}\nfailure_kind: test_failure\nfailed_node: unique_stg_trips_trip_id\nid: 3a2df7f0-4d04-46e9-bef2-a7d6a0d94e61\nrun_id: 3933b25d-c922-4eec-839f-4f64049adaf0\ncreated_at: 2026-12-30 04:31:50.148279+00:00\nerror_text: Got 865 results, configured to fail if != 0\n\nFirst rows:\n00dfd368600066843a22dfc267b907e5, 2\n0156103cdff51a73531f99480e0e3a6f, 2\n01b7604beedf48033388b36e449bf4f8, 2\n02e128e2944b793a357eac4336ba2dd0, 2\n03367e5906da661a6e196dba803820d1, 2"
+        },
+        {
+          "id": "E2",
+          "tool": "get_run_log",
+          "content": "Got 865 results, configured to fail if != 0\n\nFirst rows:\n00dfd368600066843a22dfc267b907e5, 2\n0156103cdff51a73531f99480e0e3a6f, 2\n01b7604beedf48033388b36e449bf4f8, 2\n02e128e2944b793a357eac4336ba2dd0, 2\n03367e5906da661a6e196dba803820d1, 2"
+        },
+        {
+          "id": "E3",
+          "tool": "get_schema_diff",
+          "content": "No column changed since the last healthy run"
+        },
+        {
+          "id": "E4",
+          "tool": "get_lineage",
+          "content": "int_trips_enriched reads stg_trips, stg_zones\ndim_zones reads stg_zones\nfct_daily_revenue reads int_trips_enriched\nfct_zone_demand reads int_trips_enriched\nstg_trips reads raw.trips\nstg_zones reads raw.zones"
+        },
+        {
+          "id": "E5",
+          "tool": "get_model_sql",
+          "content": "pipeline/models/staging/stg_trips.sql\nselect\n    cast(t.trip_id as {{ dbt.type_string() }}) as trip_id,\n    cast(t.tpep_pickup_datetime as timestamp) as pickup_at,\n    cast(t.tpep_dropoff_datetime as timestamp) as dropoff_at,\n    cast(t.tpep_pickup_datetime as date) as pickup_date,\n    cast(extract(hour from t.tpep_pickup_datetime) as int) as pickup_hour,\n    cast(t.PULocationID as {{ dbt.type_string() }}) as pickup_zone_id,\n    cast(t.DOLocationID as {{ dbt.type_string() }}) as dropoff_zone_id,\n    cast(t.payment_type as int) as payment_type,\n    cast(t.trip_distance as decimal(10, 2)) as trip_distance,\n    cast(t.fare_amount as decimal(12, 2)) as fare_amount,\n    cast(t.tip_amount as decimal(12, 2)) as tip_amount,\n    cast(t.tolls_amount as decimal(12, 2)) as tolls_amount,\n    cast(t.total_amount as decimal(12, 2)) as total_amount\nfrom {{ source('raw', 'trips') }} as t\n\n\npipeline/models/staging/schema.yml\nmodels:\n  - name: stg_trips\n    columns:\n      - name: trip_id\n        data_tests: [unique, not_null]\n      - name: pickup_at\n        data_tests: [not_null]\n      - name: pickup_zone_id\n        data_tests:\n          - not_null\n          - relationships:\n              arguments:\n                to: ref('stg_zones')\n                field: zone_id\n      - name: dropoff_zone_id\n        data_tests:\n          - not_null\n          - relationships:\n              arguments:\n                to: ref('stg_zones')\n                field: zone_id\n      - name: payment_type\n        data_tests:\n          - not_null\n          - accepted_values:\n              arguments:\n                values: [0, 1, 2, 3, 4, 5, 6]\n                quote: false\n      - name: trip_distance\n        data_tests: [not_null]\n      - name: fare_amount\n        data_tests: [not_null]\n      - name: tip_amount\n        data_tests: [not_null]\n      - name: tolls_amount\n        data_tests: [not_null]\n      - name: total_amount\n        data_tests: [not_null]\n\n  - name: stg_zones\n    columns:\n      - name: zone_id\n        data_tests: [not_null]\n"
+        },
+        {
+          "id": "E6",
+          "tool": "get_recent_metrics",
+          "content": "run fd688bac-14d8-49ad-a6b3-72959c0b2945\ndim_zones.checksum: 131180550665.0\ndim_zones.column_count: 4.0\ndim_zones.row_count: 265.0\nfct_daily_revenue.card_trip_count: 78395.0\nfct_daily_revenue.column_count: 8.0\nfct_daily_revenue.date_sum: 15142726161.0\nfct_daily_revenue.distance_total: 324554.8499999999\nfct_daily_revenue.fare_total: 1824971.5700000005\nfct_daily_revenue.revenue_total: 2691473.88\nfct_daily_revenue.row_count: 31.0\nfct_daily_revenue.tip_total: 335305.3\nfct_daily_revenue.tolls_total: 54074.329999999994\nfct_daily_revenue.trip_count: 100000.0\nfct_zone_demand.checksum: 1661181330474.0\nfct_zone_demand.column_count: 6.0\nfct_zone_demand.date_sum: 1616512833792.0\nfct_zone_demand.row_count: 3290.0\nint_trips_enriched.column_count: 15.0\nraw.trips.fare_total: 1824971.5700000005\nraw.trips.trip_count: 100000.0\nstg_trips.checksum: 49987576160307.0\nstg_trips.column_count: 13.0\nstg_trips.median_fare: 394.0000000000001\nstg_zones.column_count: 4.0\nstg_zones.distinct_zone_id: 265.0\nstg_zones.row_count: 265.0"
+        },
+        {
+          "id": "E7",
+          "tool": "search_knowledge",
+          "content": "dbt_docs | One of my tests failed, how can I debug it? | https://docs.getdbt.com/faqs/Runs/failed-tests\nTo debug a failing test, find the SQL that dbt ran, run it in a query editor, and inspect the rows that failed.\n\nIf you ran `dbt test` locally with dbtv1:\n\n1. In your terminal, locate the failed test in the `dbt test` output.\n2. Find the line that includes `compiled code at` followed by a file path. Generic tests defined in YAML often look like `target/compiled/PR\n[trimmed]\n\ndbt_docs | One of my tests failed, how can I debug it? | https://docs.getdbt.com/faqs/Runs/failed-tests\n3. To inspect or reuse the compiled SQL file, look under `target/compiled/`. Generic tests often land at a path such as `target/compiled/PROJECT_NAME/target/generic_tests/unique_my_model_id.sql`.\n4. Open that file, or print it with `cat` and the file path. That file is the inner test query (the rows that failed), not the outer count wrapper.\n5. If you prefer a war\n[trimmed]\n\nrunbooks | Reading dbt errors: Likely causes | knowledge/runbooks/reading-dbt-errors.md\n- Compilation Error: Jinja, YAML or a wrong `ref`.\n- Parser Error: SQL syntax.\n- Binder Error: a column is missing or ambiguous.\n- Catalog Error: a table or function does not exist. Often a parent was never built.\n- Conversion Error: a value does not fit its type.\n- IO Error: a file is missing, or another process has locked the database.\n- \"Got 12 results, configured to fail if !\n[trimmed]\n\ndbt_docs | Add data tests to your DAG: Singular data tests | https://docs.getdbt.com/docs/build/data-tests\nThe simplest way to define a data test is by writing the exact SQL that will return failing records. We call these \"singular\" data tests, because they're one-off assertions usable for a single purpose.\n\nThese tests are defined in `.sql` files, typically in your `tests` directory (as defined by your `test-paths` config). **Note:** The `tests/` directory (`test-p\n[trimmed]\n\ndbt_docs | severity, error_if, and warn_if | https://docs.getdbt.com/reference/resource-configs/severity\nTests return a number of failures—most often, this is the count of rows returned by the test query, but it could be a custom calculation. Generally, if the number of failures is nonzero, the test returns an error. This makes sense, as test queries are designed to return all the rows you _don't_ want: duplicate records, null values, and more.\n\nIt's possible to con\n[trimmed]"
+        }
+      ],
+      "usage": {
+        "requests": 2,
+        "input_tokens": 4301,
+        "output_tokens": 1248,
+        "cost_usd": 0.00230541
+      },
+      "seconds": 30.957234535999305,
+      "finished_at": "2026-12-30T04:32:21.284050Z"
+    },
+    {
+      "fault": "F04",
+      "seed": 2,
+      "details": {
+        "format": "Z132",
+        "first_day": "15"
+      },
+      "visibility": "loud",
+      "expected_action": "fix",
+      "incident_id": "4934758f-a2fe-4a8a-b82d-ba953dba5c62",
+      "failure_kind": "test_failure",
+      "failed_node": "relationships_stg_trips_dropoff_zone_id__zone_id__ref_stg_zones_",
+      "outcome": "pr_opened",
+      "tables": {
+        "dim_zones": "3f41a2902cbd6a15429ec0a16d66122505d2572da4c08b936caba67dde156fec",
+        "fct_zone_demand": "378ae8c7fe5222fb8e9fbebcffff6961ff97bacc069a840c72922e9b25463a39",
+        "fct_daily_revenue": "16e728e0d4ff037b431523c32e1ac7fac4e05b6e4ebbb3bb29a3bbd491c769a2"
+      },
+      "clean_tables": {
+        "dim_zones": "3f41a2902cbd6a15429ec0a16d66122505d2572da4c08b936caba67dde156fec",
+        "fct_daily_revenue": "16e728e0d4ff037b431523c32e1ac7fac4e05b6e4ebbb3bb29a3bbd491c769a2",
+        "fct_zone_demand": "378ae8c7fe5222fb8e9fbebcffff6961ff97bacc069a840c72922e9b25463a39"
+      },
+      "attempts": [
+        {
+          "id": "3858a5af-4cad-4a49-b86b-47f37e4fd790",
+          "incident_id": "4934758f-a2fe-4a8a-b82d-ba953dba5c62",
+          "attempt_no": 1,
+          "diagnosis": {
+            "cause": "The relationships tests on stg_trips.pickup_zone_id and dropoff_zone_id failed because the raw.trips source now provides zone identifiers with a \"Z\" prefix (e.g., \"Z146\"), while stg_zones still contains plain numeric IDs (e.g., 146). The schema diff shows DOLocationID and PULocationID changed from INTEGER to VARCHAR, indicating the source format changed, but the stg_trips model only casts to string without removing the prefix, so the values do not match the parent stg_zones.zone_id, producing 56,903 orphan rows.",
+            "confidence": 0.9,
+            "fix_in_code": true,
+            "evidence_ids": [
+              "E1",
+              "E2",
+              "E3",
+              "E5"
+            ]
+          },
+          "patch": "--- a/pipeline/models/staging/stg_trips.sql\n+++ b/pipeline/models/staging/stg_trips.sql\n@@ -4,8 +4,8 @@\n     cast(t.tpep_dropoff_datetime as timestamp) as dropoff_at,\n     cast(t.tpep_pickup_datetime as date) as pickup_date,\n     cast(extract(hour from t.tpep_pickup_datetime) as int) as pickup_hour,\n-    cast(t.PULocationID as {{ dbt.type_string() }}) as pickup_zone_id,\n-    cast(t.DOLocationID as {{ dbt.type_string() }}) as dropoff_zone_id,\n+    cast(regexp_replace(t.PULocationID, '^Z', '') as {{ dbt.type_string() }}) as pickup_zone_id,\n+    cast(regexp_replace(t.DOLocationID, '^Z', '') as {{ dbt.type_string() }}) as dropoff_zone_id,\n     cast(t.payment_type as int) as payment_type,\n     cast(t.trip_distance as decimal(10, 2)) as trip_distance,\n     cast(t.fare_amount as decimal(12, 2)) as fare_amount,\n",
+          "validation": {
+            "stage": null,
+            "errors": [],
+            "status": "passed",
+            "tables": {
+              "dim_zones": "3f41a2902cbd6a15429ec0a16d66122505d2572da4c08b936caba67dde156fec",
+              "fct_zone_demand": "378ae8c7fe5222fb8e9fbebcffff6961ff97bacc069a840c72922e9b25463a39",
+              "fct_daily_revenue": "16e728e0d4ff037b431523c32e1ac7fac4e05b6e4ebbb3bb29a3bbd491c769a2"
+            },
+            "base_sha": "1c882a6d66fac3cf26b5c7ec00066de893bcf54d",
+            "metrics_compared": 1068
+          },
+          "cost_usd": 0.00252654,
+          "trace_id": null,
+          "created_at": "2026-12-30T04:33:06.646514Z"
+        }
+      ],
+      "evidence": [
+        {
+          "id": "E1",
+          "tool": "get_incident",
+          "content": "status: open\nfailure_kind: test_failure\nid: 4934758f-a2fe-4a8a-b82d-ba953dba5c62\nrun_id: 6d408f6c-8503-47f0-b164-54a3c7308f9d\ncreated_at: 2026-12-30 04:32:29.064168+00:00\nfailed_node: relationships_stg_trips_dropoff_zone_id__zone_id__ref_stg_zones_\nschema_diff: {'raw.trips': {'added': {}, 'removed': {}, 'type_changed': {'DOLocationID': ['INTEGER', 'VARCHAR'], 'PULocationID': ['INTEGER', 'VARCHAR']}}}\nerror_text: Got 56903 results, configured to fail if != 0\n\nFirst rows:\nZ146\nZ163\nZ261\nZ90\nZ170\n\nAlso failed: relationships_stg_trips_pickup_zone_id__zone_id__ref_stg_zones_"
+        },
+        {
+          "id": "E2",
+          "tool": "get_run_log",
+          "content": "Got 56903 results, configured to fail if != 0\n\nFirst rows:\nZ146\nZ163\nZ261\nZ90\nZ170\n\nAlso failed: relationships_stg_trips_pickup_zone_id__zone_id__ref_stg_zones_"
+        },
+        {
+          "id": "E3",
+          "tool": "get_schema_diff",
+          "content": "{\n \"raw.trips\": {\n  \"added\": {},\n  \"removed\": {},\n  \"type_changed\": {\n   \"DOLocationID\": [\n    \"INTEGER\",\n    \"VARCHAR\"\n   ],\n   \"PULocationID\": [\n    \"INTEGER\",\n    \"VARCHAR\"\n   ]\n  }\n }\n}"
+        },
+        {
+          "id": "E4",
+          "tool": "get_lineage",
+          "content": "int_trips_enriched reads stg_trips, stg_zones\ndim_zones reads stg_zones\nfct_daily_revenue reads int_trips_enriched\nfct_zone_demand reads int_trips_enriched\nstg_trips reads raw.trips\nstg_zones reads raw.zones"
+        },
+        {
+          "id": "E5",
+          "tool": "get_model_sql",
+          "content": "pipeline/models/staging/stg_trips.sql\nselect\n    cast(t.trip_id as {{ dbt.type_string() }}) as trip_id,\n    cast(t.tpep_pickup_datetime as timestamp) as pickup_at,\n    cast(t.tpep_dropoff_datetime as timestamp) as dropoff_at,\n    cast(t.tpep_pickup_datetime as date) as pickup_date,\n    cast(extract(hour from t.tpep_pickup_datetime) as int) as pickup_hour,\n    cast(t.PULocationID as {{ dbt.type_string() }}) as pickup_zone_id,\n    cast(t.DOLocationID as {{ dbt.type_string() }}) as dropoff_zone_id,\n    cast(t.payment_type as int) as payment_type,\n    cast(t.trip_distance as decimal(10, 2)) as trip_distance,\n    cast(t.fare_amount as decimal(12, 2)) as fare_amount,\n    cast(t.tip_amount as decimal(12, 2)) as tip_amount,\n    cast(t.tolls_amount as decimal(12, 2)) as tolls_amount,\n    cast(t.total_amount as decimal(12, 2)) as total_amount\nfrom {{ source('raw', 'trips') }} as t\n\n\npipeline/models/staging/schema.yml\nmodels:\n  - name: stg_trips\n    columns:\n      - name: trip_id\n        data_tests: [unique, not_null]\n      - name: pickup_at\n        data_tests: [not_null]\n      - name: pickup_zone_id\n        data_tests:\n          - not_null\n          - relationships:\n              arguments:\n                to: ref('stg_zones')\n                field: zone_id\n      - name: dropoff_zone_id\n        data_tests:\n          - not_null\n          - relationships:\n              arguments:\n                to: ref('stg_zones')\n                field: zone_id\n      - name: payment_type\n        data_tests:\n          - not_null\n          - accepted_values:\n              arguments:\n                values: [0, 1, 2, 3, 4, 5, 6]\n                quote: false\n      - name: trip_distance\n        data_tests: [not_null]\n      - name: fare_amount\n        data_tests: [not_null]\n      - name: tip_amount\n        data_tests: [not_null]\n      - name: tolls_amount\n        data_tests: [not_null]\n      - name: total_amount\n        data_tests: [not_null]\n\n  - name: stg_zones\n    columns:\n      - name: zone_id\n        data_tests: [not_null]\n"
+        },
+        {
+          "id": "E6",
+          "tool": "get_recent_metrics",
+          "content": "run f60da8c7-d21c-4087-a727-2d8f1c0e9869\ndim_zones.checksum: 131180550665.0\ndim_zones.column_count: 4.0\ndim_zones.row_count: 265.0\nfct_daily_revenue.card_trip_count: 78395.0\nfct_daily_revenue.column_count: 8.0\nfct_daily_revenue.date_sum: 15142726161.0\nfct_daily_revenue.distance_total: 324554.85000000003\nfct_daily_revenue.fare_total: 1824971.5700000005\nfct_daily_revenue.revenue_total: 2691473.88\nfct_daily_revenue.row_count: 31.0\nfct_daily_revenue.tip_total: 335305.3\nfct_daily_revenue.tolls_total: 54074.329999999994\nfct_daily_revenue.trip_count: 100000.0\nfct_zone_demand.checksum: 1661181330474.0\nfct_zone_demand.column_count: 6.0\nfct_zone_demand.date_sum: 1616512833792.0\nfct_zone_demand.row_count: 3290.0\nint_trips_enriched.column_count: 15.0\nraw.trips.fare_total: 1824971.57\nraw.trips.trip_count: 100000.0\nstg_trips.checksum: 49987576160307.0\nstg_trips.column_count: 13.0\nstg_trips.median_fare: 394.0000000000002\nstg_zones.column_count: 4.0\nstg_zones.distinct_zone_id: 265.0\nstg_zones.row_count: 265.0"
+        },
+        {
+          "id": "E7",
+          "tool": "search_knowledge",
+          "content": "runbooks | Reading dbt errors: Likely causes | knowledge/runbooks/reading-dbt-errors.md\n- Compilation Error: Jinja, YAML or a wrong `ref`.\n- Parser Error: SQL syntax.\n- Binder Error: a column is missing or ambiguous.\n- Catalog Error: a table or function does not exist. Often a parent was never built.\n- Conversion Error: a value does not fit its type.\n- IO Error: a file is missing, or another process has locked the database.\n- \"Got 12 results, configured to fail if !\n[trimmed]\n\nrunbooks | Orphan rows: a failed relationships test: Symptoms | knowledge/runbooks/orphan-rows.md\nA `relationships` test fails: order items point to a `product_id` that the products table does not have. Models with an inner join lose these rows without an error. The test ignores NULL keys.\n\nrunbooks | Orphan rows: a failed relationships test: Check first | knowledge/runbooks/orphan-rows.md\n```sql\nselect i.product_id, count(*) as row_count,\n       min(i.loaded_at) as first_seen\nfrom stg_order_items as i\nleft join stg_products as p\n  on p.product_id = i.product_id\nwhere p.product_id is null\n  and i.product_id is not null\ngroup by 1 order by 2 desc\n```\n\nThen look for some of these ids in the raw products table. Found there means that our own SQL drops the\n[trimmed]\n\nrunbooks | Orphan rows: a failed relationships test: Likely causes | knowledge/runbooks/orphan-rows.md\n- The parent table loads later than the child table, or is out of date.\n- Our staging model filters parents, for example to active products only.\n- The ids are written differently: `'00042'` and `'42'`, upper and lower case, spaces.\n- The source deleted the parent.\n- The id is simply wrong at the source.\n\ndbt_docs | One of my tests failed, how can I debug it? | https://docs.getdbt.com/faqs/Runs/failed-tests\nTo debug a failing test, find the SQL that dbt ran, run it in a query editor, and inspect the rows that failed.\n\nIf you ran `dbt test` locally with dbtv1:\n\n1. In your terminal, locate the failed test in the `dbt test` output.\n2. Find the line that includes `compiled code at` followed by a file path. Generic tests defined in YAML often look like `target/compiled/PR\n[trimmed]"
+        }
+      ],
+      "usage": {
+        "requests": 2,
+        "input_tokens": 4345,
+        "output_tokens": 1539,
+        "cost_usd": 0.00252654
+      },
+      "seconds": 37.81044853700041,
+      "finished_at": "2026-12-30T04:33:07.092594Z"
+    },
+    {
+      "fault": "F05",
+      "seed": 1,
+      "details": {
+        "batch_date": "2024-01-08",
+        "seconds": "8"
+      },
+      "visibility": "loud",
+      "expected_action": "retry",
+      "incident_id": "2a9bb1b6-09d7-496c-94cd-49057ed2bb73",
+      "failure_kind": "source_missing",
+      "failed_node": "raw.trips",
+      "outcome": "retried_ok",
+      "tables": {},
+      "clean_tables": {
+        "dim_zones": "3f41a2902cbd6a15429ec0a16d66122505d2572da4c08b936caba67dde156fec",
+        "fct_daily_revenue": "16e728e0d4ff037b431523c32e1ac7fac4e05b6e4ebbb3bb29a3bbd491c769a2",
+        "fct_zone_demand": "378ae8c7fe5222fb8e9fbebcffff6961ff97bacc069a840c72922e9b25463a39"
+      },
+      "attempts": [],
+      "evidence": [
+        {
+          "id": "E1",
+          "tool": "get_incident",
+          "content": "status: open\nschema_diff: {}\nfailed_node: raw.trips\nfailure_kind: source_missing\nid: 2a9bb1b6-09d7-496c-94cd-49057ed2bb73\nrun_id: 56038bce-9c7c-4ee6-be31-e707989acecd\ncreated_at: 2026-12-30 04:33:07.744624+00:00\nerror_text: Daily file 2024-01-08.parquet has not arrived in landing/trips"
+        },
+        {
+          "id": "E2",
+          "tool": "get_run_log",
+          "content": "Daily file 2024-01-08.parquet has not arrived in landing/trips"
+        },
+        {
+          "id": "E3",
+          "tool": "get_schema_diff",
+          "content": "No column changed since the last healthy run"
+        },
+        {
+          "id": "E4",
+          "tool": "get_lineage",
+          "content": "int_trips_enriched reads stg_trips, stg_zones\ndim_zones reads stg_zones\nfct_daily_revenue reads int_trips_enriched\nfct_zone_demand reads int_trips_enriched\nstg_trips reads raw.trips\nstg_zones reads raw.zones"
+        },
+        {
+          "id": "E5",
+          "tool": "get_recent_metrics",
+          "content": "run be35f792-106e-47c7-8ece-8a114d7df17a\ndim_zones.checksum: 131180550665.0\ndim_zones.column_count: 4.0\ndim_zones.row_count: 265.0\nfct_daily_revenue.card_trip_count: 78395.0\nfct_daily_revenue.column_count: 8.0\nfct_daily_revenue.date_sum: 15142726161.0\nfct_daily_revenue.distance_total: 324554.8499999999\nfct_daily_revenue.fare_total: 1824971.5700000003\nfct_daily_revenue.revenue_total: 2691473.88\nfct_daily_revenue.row_count: 31.0\nfct_daily_revenue.tip_total: 335305.3000000001\nfct_daily_revenue.tolls_total: 54074.32999999999\nfct_daily_revenue.trip_count: 100000.0\nfct_zone_demand.checksum: 1661181330474.0\nfct_zone_demand.column_count: 6.0\nfct_zone_demand.date_sum: 1616512833792.0\nfct_zone_demand.row_count: 3290.0\nint_trips_enriched.column_count: 15.0\nraw.trips.fare_total: 1824971.5700000008\nraw.trips.trip_count: 100000.0\nstg_trips.checksum: 49987576160307.0\nstg_trips.column_count: 13.0\nstg_trips.median_fare: 394.0000000000001\nstg_zones.column_count: 4.0\nstg_zones.distinct_zone_id: 265.0\nstg_zones.row_count: 265.0"
+        },
+        {
+          "id": "E6",
+          "tool": "search_knowledge",
+          "content": "dbt_docs | Configure incremental models: `unique_key` example | https://docs.getdbt.com/docs/build/incremental-models\nConsider a model that calculates the number of daily active users (DAUs), based on an event stream. As source data arrives, you will want to recalculate the number of DAUs for both the day that dbt last ran, and any days since then. The model would look as follows:\n\nmodels/staging/fct_daily_active_users.sql\n\n```sql\n{{\n    config(\n        materialized\n[trimmed]\n\nrunbooks | Late source data: wait and rerun: Symptoms | knowledge/runbooks/late-source-data.md\nThe newest day is empty or much too small. A freshness check fails, or DuckDB reports `IO Error: No files found that match the pattern`. Older days and other sources look normal.\n\nspark_errors | PARQUET_TYPE_NOT_SUPPORTED | https://raw.githubusercontent.com/apache/spark/v4.3.0/common/utils/src/main/resources/error/error-conditions.json\nParquet type not yet supported: <parquetType>.\nSQLSTATE 42846\n\nspark_errors | INVALID_TIMEZONE | https://raw.githubusercontent.com/apache/spark/v4.3.0/common/utils/src/main/resources/error/error-conditions.json\nThe timezone: <timeZone> is invalid. The timezone must be either a region-based zone ID or a zone offset. Region IDs must have the form 'area/city', such as 'America/Los_Angeles'. Zone offsets must be in the format '(+|-)HH', '(+|-)HH:mm’ or '(+|-)HH:mm:ss', e.g '-08' , '+01:00' or '-13:33:33', and must be in the range f\n[trimmed]\n\nspark_errors | DATA_SOURCE_NOT_EXIST | https://raw.githubusercontent.com/apache/spark/v4.3.0/common/utils/src/main/resources/error/error-conditions.json\nData source '<provider>' not found. Please make sure the data source is registered.\nSQLSTATE 42704"
+        }
+      ],
+      "usage": {
+        "requests": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "cost_usd": 0.0
+      },
+      "seconds": 19.27863002000049,
+      "finished_at": "2026-12-30T04:33:27.317886Z"
+    },
+    {
+      "fault": "F06",
+      "seed": 2,
+      "details": {
+        "zones": "237, 230"
+      },
+      "visibility": "silent",
+      "expected_action": "fix",
+      "incident_id": "f84a0610-6542-4645-92e6-57a61275bdc6",
+      "failure_kind": "silent_drift",
+      "failed_node": "fct_daily_revenue",
+      "outcome": "pr_opened",
+      "tables": {
+        "dim_zones": "3f41a2902cbd6a15429ec0a16d66122505d2572da4c08b936caba67dde156fec",
+        "fct_zone_demand": "378ae8c7fe5222fb8e9fbebcffff6961ff97bacc069a840c72922e9b25463a39",
+        "fct_daily_revenue": "16e728e0d4ff037b431523c32e1ac7fac4e05b6e4ebbb3bb29a3bbd491c769a2"
+      },
+      "clean_tables": {
+        "dim_zones": "3f41a2902cbd6a15429ec0a16d66122505d2572da4c08b936caba67dde156fec",
+        "fct_daily_revenue": "16e728e0d4ff037b431523c32e1ac7fac4e05b6e4ebbb3bb29a3bbd491c769a2",
+        "fct_zone_demand": "378ae8c7fe5222fb8e9fbebcffff6961ff97bacc069a840c72922e9b25463a39"
+      },
+      "attempts": [
+        {
+          "id": "25fe2e9c-452d-44f7-a164-911b53f795c2",
+          "incident_id": "f84a0610-6542-4645-92e6-57a61275bdc6",
+          "attempt_no": 1,
+          "diagnosis": {
+            "cause": "Duplicate rows in stg_zones (row_count 267 vs distinct_zone_id 265) cause a many‑to‑one join in int_trips_enriched (left join on pickup_zone_id = zone_id), inflating the number of rows that flow into fct_daily_revenue; consequently trip_count and fare_total are higher than raw.trips.",
+            "confidence": 0.9,
+            "fix_in_code": true,
+            "evidence_ids": [
+              "E4",
+              "E5",
+              "E6"
+            ]
+          },
+          "patch": "--- a/pipeline/models/staging/stg_zones.sql\n+++ b/pipeline/models/staging/stg_zones.sql\n@@ -1,4 +1,4 @@\n-select\n+select distinct\n     cast(z.LocationID as {{ dbt.type_string() }}) as zone_id,\n     cast(z.Borough as {{ dbt.type_string() }}) as borough,\n     cast(z.Zone as {{ dbt.type_string() }}) as zone_name,\n",
+          "validation": {
+            "stage": null,
+            "errors": [],
+            "status": "passed",
+            "tables": {
+              "dim_zones": "3f41a2902cbd6a15429ec0a16d66122505d2572da4c08b936caba67dde156fec",
+              "fct_zone_demand": "378ae8c7fe5222fb8e9fbebcffff6961ff97bacc069a840c72922e9b25463a39",
+              "fct_daily_revenue": "16e728e0d4ff037b431523c32e1ac7fac4e05b6e4ebbb3bb29a3bbd491c769a2"
+            },
+            "base_sha": "1c882a6d66fac3cf26b5c7ec00066de893bcf54d",
+            "metrics_compared": 1068
+          },
+          "cost_usd": 0.00238105,
+          "trace_id": null,
+          "created_at": "2026-12-30T04:33:57.206178Z"
+        }
+      ],
+      "evidence": [
+        {
+          "id": "E1",
+          "tool": "get_incident",
+          "content": "status: open\nschema_diff: {}\nfailure_kind: silent_drift\nfailed_node: fct_daily_revenue\nid: f84a0610-6542-4645-92e6-57a61275bdc6\nrun_id: 58451c0b-56ce-4dac-9e26-08cad0583bdf\ncreated_at: 2026-12-30 04:33:35.824553+00:00\nerror_text: trip_count is 108,486 in fct_daily_revenue, but 100,000 in raw.trips\nfare_total is 1,946,790.75 in fct_daily_revenue, but 1,824,971.57 in raw.trips"
+        },
+        {
+          "id": "E2",
+          "tool": "get_run_log",
+          "content": "trip_count is 108,486 in fct_daily_revenue, but 100,000 in raw.trips\nfare_total is 1,946,790.75 in fct_daily_revenue, but 1,824,971.57 in raw.trips"
+        },
+        {
+          "id": "E3",
+          "tool": "get_schema_diff",
+          "content": "No column changed since the last healthy run"
+        },
+        {
+          "id": "E4",
+          "tool": "get_lineage",
+          "content": "int_trips_enriched reads stg_trips, stg_zones\ndim_zones reads stg_zones\nfct_daily_revenue reads int_trips_enriched\nfct_zone_demand reads int_trips_enriched\nstg_trips reads raw.trips\nstg_zones reads raw.zones"
+        },
+        {
+          "id": "E5",
+          "tool": "get_model_sql",
+          "content": "pipeline/models/marts/fct_daily_revenue.sql\nselect\n    pickup_date as trip_date,\n    count(*) as trip_count,\n    count(case when payment_type = 1 then 1 end) as card_trip_count,\n    sum(fare_amount) as fare_total,\n    sum(tip_amount) as tip_total,\n    sum(tolls_amount) as tolls_total,\n    sum(total_amount) as revenue_total,\n    sum(trip_distance) as distance_total\nfrom {{ ref('int_trips_enriched') }}\ngroup by pickup_date\n\n\npipeline/models/intermediate/int_trips_enriched.sql\nselect\n    t.*,\n    z.borough as pickup_borough,\n    z.zone_name as pickup_zone_name\nfrom {{ ref('stg_trips') }} as t\nleft join {{ ref('stg_zones') }} as z\n    on t.pickup_zone_id = z.zone_id\n\n\npipeline/models/staging/stg_trips.sql\nselect\n    cast(t.trip_id as {{ dbt.type_string() }}) as trip_id,\n    cast(t.tpep_pickup_datetime as timestamp) as pickup_at,\n    cast(t.tpep_dropoff_datetime as timestamp) as dropoff_at,\n    cast(t.tpep_pickup_datetime as date) as pickup_date,\n    cast(extract(hour from t.tpep_pickup_datetime) as int) as pickup_hour,\n    cast(t.PULocationID as {{ dbt.type_string() }}) as pickup_zone_id,\n    cast(t.DOLocationID as {{ dbt.type_string() }}) as dropoff_zone_id,\n    cast(t.payment_type as int) as payment_type,\n    cast(t.trip_distance as decimal(10, 2)) as trip_distance,\n    cast(t.fare_amount as decimal(12, 2)) as fare_amount,\n    cast(t.tip_amount as decimal(12, 2)) as tip_amount,\n    cast(t.tolls_amount as decimal(12, 2)) as tolls_amount,\n    cast(t.total_amount as decimal(12, 2)) as total_amount\nfrom {{ source('raw', 'trips') }} as t\n\n\npipeline/models/staging/stg_zones.sql\nselect\n    cast(z.LocationID as {{ dbt.type_string() }}) as zone_id,\n    cast(z.Borough as {{ dbt.type_string() }}) as borough,\n    cast(z.Zone as {{ dbt.type_string() }}) as zone_name,\n    cast(z.service_zone as {{ dbt.type_string() }}) as service_zone\nfrom {{ source('raw', 'zones') }} as z\n\n\npipeline/models/intermediate/schema.yml\nmodels:\n  - name: int_trips_enriched\n    description: Every trip with the borough and name of its pickup zone.\n\n\npipeline/models/marts/schema.yml\nmodels:\n  - name: fct_daily_revenue\n    description: One row per pickup date.\n    columns:\n      - name: trip_date\n        data_tests: [unique, not_null]\n\n  - name: fct_zone_demand\n    description: Trips and fares per pickup date and pickup zone.\n    columns:\n      - name: trip_date\n        data_tests: [not_null]\n\n  - name: dim_zones\n    description: Taxi zones with their borough.\n\n\npipeline/models/staging/schema.yml\nmodels:\n  - name: stg_trips\n    columns:\n      - name: trip_id\n        data_tests: [unique, not_null]\n      - name: pickup_at\n        data_tests: [not_null]\n      - name: pickup_zone_id\n        data_tests:\n          - not_null\n          - relationships:\n              arguments:\n                to: ref('stg_zones')\n                field: zone_id\n      - name: dropoff_zone_id\n        data_tests:\n          - not_null\n          - relationships:\n              arguments:\n                to: ref('stg_zones')\n                field: zone_id\n      - name: payment_type\n        data_tests:\n          - not_null\n          - accepted_values:\n              arguments:\n                values: [0, 1, 2, 3, 4, 5, 6]\n                quote: false\n      - name: trip_distance\n        data_tests: [not_null]\n      - name: fare_amount\n        data_tests: [not_null]\n      - name: tip_amount\n        data_tests: [not_null]\n      - name: tolls_amount\n        data_tests: [not_null]\n      - name: total_amount\n        data_tests: [not_null]\n\n  - name: stg_zones\n    columns:\n      - name: zone_id\n        data_tests: [not_null]\n"
+        },
+        {
+          "id": "E6",
+          "tool": "get_recent_metrics",
+          "content": "run 58451c0b-56ce-4dac-9e26-08cad0583bdf\ndim_zones.checksum: 132051120499.0\ndim_zones.column_count: 4.0\ndim_zones.row_count: 267.0\nfct_daily_revenue.card_trip_count: 85117.0\nfct_daily_revenue.column_count: 8.0\nfct_daily_revenue.date_sum: 15142726161.0\nfct_daily_revenue.distance_total: 343012.20999999985\nfct_daily_revenue.fare_total: 1946790.7499999993\nfct_daily_revenue.revenue_total: 2880430.57\nfct_daily_revenue.row_count: 31.0\nfct_daily_revenue.tip_total: 359825.25\nfct_daily_revenue.tolls_total: 56708.44\nfct_daily_revenue.trip_count: 108486.0\nfct_zone_demand.checksum: 1660041871260.0\nfct_zone_demand.column_count: 6.0\nfct_zone_demand.date_sum: 1616512833792.0\nfct_zone_demand.row_count: 3290.0\nint_trips_enriched.column_count: 15.0\nraw.trips.fare_total: 1824971.5700000008\nraw.trips.trip_count: 100000.0\nstg_trips.checksum: 49987576160307.0\nstg_trips.column_count: 13.0\nstg_trips.median_fare: 394.00000000000017\nstg_zones.column_count: 4.0\nstg_zones.distinct_zone_id: 265.0\nstg_zones.row_count: 267.0\nrun a08c3962-46b9-4cf2-a0f1-e4089f3882ef\ndim_zones.checksum: 131180550665.0\ndim_zones.column_count: 4.0\ndim_zones.row_count: 265.0\nfct_daily_revenue.card_trip_count: 78395.0\nfct_daily_revenue.column_count: 8.0\nfct_daily_revenue.date_sum: 15142726161.0\nfct_daily_revenue.distance_total: 324554.8499999999\nfct_daily_revenue.fare_total: 1824971.5700000005\nfct_daily_revenue.revenue_total: 2691473.88\nfct_daily_revenue.row_count: 31.0\nfct_daily_revenue.tip_total: 335305.30000000005\nfct_daily_revenue.tolls_total: 54074.33\nfct_daily_revenue.trip_count: 100000.0\nfct_zone_demand.checksum: 1661181330474.0\nfct_zone_demand.column_count: 6.0\nfct_zone_demand.date_sum: 1616512833792.0\nfct_zone_demand.row_count: 3290.0\nint_trips_enriched.column_count: 15.0\nraw.trips.fare_total: 1824971.57\nraw.trips.trip_count: 100000.0\nstg_trips.checksum: 49987576160307.0\nstg_trips.column_count: 13.0\nstg_trips.median_fare: 394.00000000000017\nstg_zones.column_count: 4.0\nstg_zones.distinct_zone_id: 265.0\nstg_zones.row_count: 265.0"
+        },
+        {
+          "id": "E7",
+          "tool": "search_knowledge",
+          "content": "runbooks | Unexpected missing values: a failed not_null test: Check first | knowledge/runbooks/unexpected-nulls.md\n```sql\nselect loaded_at::date as load_day,\n       count(*) as row_count,\n       count(*) - count(customer_id) as missing\nfrom stg_orders\ngroup by 1 order by 1 desc limit 14\n```\n\nRun the same query on the raw table. If raw has the values, our SQL loses them. All rows empty from one day on suggests a changed column. A few empty rows suggest real gaps.\n\nrunbooks | Totals changed although every test passed: Check first | knowledge/runbooks/wrong-totals-green-tests.md\nCompare one day through every layer:\n\n```sql\nselect 'raw' as layer, count(*) as row_count, sum(amount) as total\nfrom raw.payments where paid_on = date '2031-03-01'\nunion all\nselect 'mart', count(*), sum(amount)\nfrom fct_payments where paid_on = date '2031-03-01'\n```\n\nThe first layer that differs contains the cause. If all layers agree, compare raw with \n[trimmed]\n\nrunbooks | Source change or code bug?: Check first | knowledge/runbooks/source-change-or-code-bug.md\n1. Did our code change since the last good run? Look at the failing model and all its parents.\n2. Did the input change? Compare columns, types, row count and latest load time with the last good day.\n3. List the parents with `dbt ls --select \"+fct_orders\"`. Walk upstream to the first table that looks wrong.\n4. Query the raw table itself. Wrong in raw means the source.\n[trimmed]\n\nrunbooks | Backfills and incremental models: Check first | knowledge/runbooks/backfills-and-incremental-models.md\nCount rows per day in the incremental table and in its parent, and list the days that differ.\n\nThen check how far back the raw data goes. If raw keeps only 90 days, a full refresh deletes everything older, and nobody can bring it back.\n\nrunbooks | Duplicate keys and safe deduplication: Check first | knowledge/runbooks/duplicate-keys.md\nAre the extra rows exact copies, or do they differ?\n\n```sql\nselect order_id, count(*) as copies,\n       count(distinct (customer_id, status, amount)) as versions\nfrom raw.orders\ngroup by 1 having count(*) > 1\n```\n\nCompare the business columns and leave out load times. One version means plain copies. More versions mean updates, or different orders that share an id. If\n[trimmed]"
+        }
+      ],
+      "usage": {
+        "requests": 2,
+        "input_tokens": 5365,
+        "output_tokens": 860,
+        "cost_usd": 0.00238105
+      },
+      "seconds": 21.24990586200147,
+      "finished_at": "2026-12-30T04:33:57.605078Z"
+    },
+    {
+      "fault": "F07",
+      "seed": 2,
+      "details": {
+        "column": "trip_distance"
+      },
+      "visibility": "loud",
+      "expected_action": "escalate",
+      "incident_id": "df5621dc-d1c1-4d65-9944-4f9c86bd054c",
+      "failure_kind": "model_error",
+      "failed_node": "stg_trips",
+      "outcome": "escalated",
+      "tables": {},
+      "clean_tables": {
+        "dim_zones": "3f41a2902cbd6a15429ec0a16d66122505d2572da4c08b936caba67dde156fec",
+        "fct_daily_revenue": "16e728e0d4ff037b431523c32e1ac7fac4e05b6e4ebbb3bb29a3bbd491c769a2",
+        "fct_zone_demand": "378ae8c7fe5222fb8e9fbebcffff6961ff97bacc069a840c72922e9b25463a39"
+      },
+      "attempts": [
+        {
+          "id": "f1dcdeaa-0fce-43b9-b2fa-aad2a9e9cf60",
+          "incident_id": "df5621dc-d1c1-4d65-9944-4f9c86bd054c",
+          "attempt_no": 1,
+          "diagnosis": {
+            "cause": "The source table raw.trips no longer includes the column trip_distance (schema diff shows it was removed), yet stg_trips.sql still casts t.trip_distance, causing a Binder Error at line 19. The model’s schema.yml also defines trip_distance, so dbt expects the column that does not exist, leading to the runtime failure.",
+            "confidence": 0.95,
+            "fix_in_code": true,
+            "evidence_ids": [
+              "E1",
+              "E2",
+              "E3",
+              "E5"
+            ]
+          },
+          "patch": null,
+          "validation": {
+            "stage": null,
+            "errors": [],
+            "status": "not_run",
+            "tables": {},
+            "base_sha": null,
+            "metrics_compared": 0
+          },
+          "cost_usd": 0.00128213,
+          "trace_id": null,
+          "created_at": "2026-12-30T04:34:08.245061Z"
+        }
+      ],
+      "evidence": [
+        {
+          "id": "E1",
+          "tool": "get_incident",
+          "content": "status: open\nfailed_node: stg_trips\nfailure_kind: model_error\nid: df5621dc-d1c1-4d65-9944-4f9c86bd054c\nrun_id: bb89986e-4225-46fc-bf6a-80644020b7a8\ncreated_at: 2026-12-30 04:34:05.367101+00:00\nschema_diff: {'raw.trips': {'added': {}, 'removed': {'trip_distance': 'DOUBLE'}, 'type_changed': {}}}\nerror_text: Runtime Error in model stg_trips (models/staging/stg_trips.sql)\n  Binder Error: Table \"t\" does not have a column named \"trip_distance\"\n  \n  Candidate bindings: : \"trip_id\"\n  \n  LINE 19:     cast(t.trip_distance as decimal(10, 2)) as trip_distance,\n                    ^^^^^^^^^^^^^^^"
+        },
+        {
+          "id": "E2",
+          "tool": "get_run_log",
+          "content": "Runtime Error in model stg_trips (models/staging/stg_trips.sql)\n  Binder Error: Table \"t\" does not have a column named \"trip_distance\"\n  \n  Candidate bindings: : \"trip_id\"\n  \n  LINE 19:     cast(t.trip_distance as decimal(10, 2)) as trip_distance,\n                    ^^^^^^^^^^^^^^^"
+        },
+        {
+          "id": "E3",
+          "tool": "get_schema_diff",
+          "content": "{\n \"raw.trips\": {\n  \"added\": {},\n  \"removed\": {\n   \"trip_distance\": \"DOUBLE\"\n  },\n  \"type_changed\": {}\n }\n}"
+        },
+        {
+          "id": "E4",
+          "tool": "get_lineage",
+          "content": "int_trips_enriched reads stg_trips, stg_zones\ndim_zones reads stg_zones\nfct_daily_revenue reads int_trips_enriched\nfct_zone_demand reads int_trips_enriched\nstg_trips reads raw.trips\nstg_zones reads raw.zones"
+        },
+        {
+          "id": "E5",
+          "tool": "get_model_sql",
+          "content": "pipeline/models/staging/stg_trips.sql\nselect\n    cast(t.trip_id as {{ dbt.type_string() }}) as trip_id,\n    cast(t.tpep_pickup_datetime as timestamp) as pickup_at,\n    cast(t.tpep_dropoff_datetime as timestamp) as dropoff_at,\n    cast(t.tpep_pickup_datetime as date) as pickup_date,\n    cast(extract(hour from t.tpep_pickup_datetime) as int) as pickup_hour,\n    cast(t.PULocationID as {{ dbt.type_string() }}) as pickup_zone_id,\n    cast(t.DOLocationID as {{ dbt.type_string() }}) as dropoff_zone_id,\n    cast(t.payment_type as int) as payment_type,\n    cast(t.trip_distance as decimal(10, 2)) as trip_distance,\n    cast(t.fare_amount as decimal(12, 2)) as fare_amount,\n    cast(t.tip_amount as decimal(12, 2)) as tip_amount,\n    cast(t.tolls_amount as decimal(12, 2)) as tolls_amount,\n    cast(t.total_amount as decimal(12, 2)) as total_amount\nfrom {{ source('raw', 'trips') }} as t\n\n\npipeline/models/staging/schema.yml\nmodels:\n  - name: stg_trips\n    columns:\n      - name: trip_id\n        data_tests: [unique, not_null]\n      - name: pickup_at\n        data_tests: [not_null]\n      - name: pickup_zone_id\n        data_tests:\n          - not_null\n          - relationships:\n              arguments:\n                to: ref('stg_zones')\n                field: zone_id\n      - name: dropoff_zone_id\n        data_tests:\n          - not_null\n          - relationships:\n              arguments:\n                to: ref('stg_zones')\n                field: zone_id\n      - name: payment_type\n        data_tests:\n          - not_null\n          - accepted_values:\n              arguments:\n                values: [0, 1, 2, 3, 4, 5, 6]\n                quote: false\n      - name: trip_distance\n        data_tests: [not_null]\n      - name: fare_amount\n        data_tests: [not_null]\n      - name: tip_amount\n        data_tests: [not_null]\n      - name: tolls_amount\n        data_tests: [not_null]\n      - name: total_amount\n        data_tests: [not_null]\n\n  - name: stg_zones\n    columns:\n      - name: zone_id\n        data_tests: [not_null]\n"
+        },
+        {
+          "id": "E6",
+          "tool": "get_recent_metrics",
+          "content": "run 7dcd7fc9-ba5c-4eca-af92-3330263b8675\ndim_zones.checksum: 131180550665.0\ndim_zones.column_count: 4.0\ndim_zones.row_count: 265.0\nfct_daily_revenue.card_trip_count: 78395.0\nfct_daily_revenue.column_count: 8.0\nfct_daily_revenue.date_sum: 15142726161.0\nfct_daily_revenue.distance_total: 324554.8499999999\nfct_daily_revenue.fare_total: 1824971.57\nfct_daily_revenue.revenue_total: 2691473.8800000004\nfct_daily_revenue.row_count: 31.0\nfct_daily_revenue.tip_total: 335305.3\nfct_daily_revenue.tolls_total: 54074.33\nfct_daily_revenue.trip_count: 100000.0\nfct_zone_demand.checksum: 1661181330474.0\nfct_zone_demand.column_count: 6.0\nfct_zone_demand.date_sum: 1616512833792.0\nfct_zone_demand.row_count: 3290.0\nint_trips_enriched.column_count: 15.0\nraw.trips.fare_total: 1824971.5700000005\nraw.trips.trip_count: 100000.0\nstg_trips.checksum: 49987576160307.0\nstg_trips.column_count: 13.0\nstg_trips.median_fare: 394.0000000000001\nstg_zones.column_count: 4.0\nstg_zones.distinct_zone_id: 265.0\nstg_zones.row_count: 265.0"
+        },
+        {
+          "id": "E7",
+          "tool": "search_knowledge",
+          "content": "dbt_docs | Debug errors: Invalid YAML | https://docs.getdbt.com/guides/debug-errors\ndbt wasn't able to turn your YAML into a valid dictionary.\n\n```\n$ dbt run\nRunning with dbt=1.7.1\n\nEncountered an error:\nCompilation Error\n  Error reading jaffle_shop: schema.yml - Runtime Error\n    Syntax error near line 5\n    ------------------------------\n    2  |\n    3  | models:\n    4  | - name: customers\n    5  |     columns:\n    6  |       - name: customer_id\n    7  |         d\n[trimmed]\n\nspark_errors | UNBOUND_SQL_PARAMETER | https://raw.githubusercontent.com/apache/spark/v4.3.0/common/utils/src/main/resources/error/error-conditions.json\nFound the unbound parameter: <name>. Please, fix `args` and provide a mapping of the parameter to either a SQL literal or collection constructor functions such as `map()`, `array()`, `struct()`.\nSQLSTATE 42P02\n\ndbt_docs | About dbt retry command: Supported commands | https://docs.getdbt.com/reference/commands/retry\n1 of 5 START sql view model main.stg_customers ................................. [RUN]\n2 of 5 START sql view model main.stg_orders .................................... [RUN]\n3 of 5 START sql view model main.stg_payments .................................. [RUN]\n1 of 5 OK created sql view model main.stg_customers ............................ [OK in 0.06s]\n2 of 5 O\n[trimmed]\n\nincidents | Customer email column was renamed | knowledge/incidents/customer-email-column-renamed.md\n## What was seen\n\nInvented example. The customers staging model stopped with a Binder Error: column `email` not found. Eleven later models were skipped.\n\n## Cause\n\nA new version of the customer export called the column `contact_email`. For 500 customers, the values were the same as in the last delivery.\n\n## What was done\n\nRepaired in code. Staging reads `contact_emai\n[trimmed]\n\nspark_errors | MULTIPLE_TIME_TRAVEL_SPEC | https://raw.githubusercontent.com/apache/spark/v4.3.0/common/utils/src/main/resources/error/error-conditions.json\nCannot specify time travel in more than one of: the '@' suffix in the table name, the time travel clause, and the read options.\nSQLSTATE 42K0E"
+        }
+      ],
+      "usage": {
+        "requests": 1,
+        "input_tokens": 2689,
+        "output_tokens": 556,
+        "cost_usd": 0.00128213
+      },
+      "seconds": 2.8995336050011247,
+      "finished_at": "2026-12-30T04:34:08.459949Z"
+    },
+    {
+      "fault": "F08",
+      "seed": 2,
+      "details": {
+        "batch_date": "2024-01-15",
+        "column": "payment_type",
+        "value": "9",
+        "percent": "3"
+      },
+      "visibility": "loud",
+      "expected_action": "escalate",
+      "incident_id": "769d6f3f-525c-4f7f-a8db-7eda4d3da1dd",
+      "failure_kind": "test_failure",
+      "failed_node": "accepted_values_stg_trips_payment_type__False__0__1__2__3__4__5__6",
+      "outcome": "escalated",
+      "tables": {},
+      "clean_tables": {
+        "dim_zones": "3f41a2902cbd6a15429ec0a16d66122505d2572da4c08b936caba67dde156fec",
+        "fct_daily_revenue": "16e728e0d4ff037b431523c32e1ac7fac4e05b6e4ebbb3bb29a3bbd491c769a2",
+        "fct_zone_demand": "378ae8c7fe5222fb8e9fbebcffff6961ff97bacc069a840c72922e9b25463a39"
+      },
+      "attempts": [
+        {
+          "id": "5299ba5e-5ccc-4a65-ba3e-5c39d5044286",
+          "incident_id": "769d6f3f-525c-4f7f-a8db-7eda4d3da1dd",
+          "attempt_no": 1,
+          "diagnosis": {
+            "cause": "The accepted_values test on stg_trips.payment_type (accepted_values_stg_trips_payment_type__False__0__1__2__3__4__5__6) failed because rows with payment_type values 9 and 77 were read from raw.trips and cast to int, which are not in the allowed set [0‑6]. The test returns a non‑zero result (Got 1 result, configured to fail if != 0) indicating these invalid values exist in the source data.",
+            "confidence": 0.97,
+            "fix_in_code": false,
+            "evidence_ids": [
+              "E1"
+            ]
+          },
+          "patch": null,
+          "validation": {
+            "stage": null,
+            "errors": [],
+            "status": "not_run",
+            "tables": {},
+            "base_sha": null,
+            "metrics_compared": 0
+          },
+          "cost_usd": 0.00128982,
+          "trace_id": null,
+          "created_at": "2026-12-30T04:34:33.881633Z"
+        }
+      ],
+      "evidence": [
+        {
+          "id": "E1",
+          "tool": "get_incident",
+          "content": "status: open\nschema_diff: {}\nfailure_kind: test_failure\nid: 769d6f3f-525c-4f7f-a8db-7eda4d3da1dd\nrun_id: 8cb3137c-f850-44b7-afbd-5cb883272884\ncreated_at: 2026-12-30 04:34:16.398645+00:00\nerror_text: Got 1 result, configured to fail if != 0\n\nFirst rows:\n9, 77\nfailed_node: accepted_values_stg_trips_payment_type__False__0__1__2__3__4__5__6"
+        },
+        {
+          "id": "E2",
+          "tool": "get_run_log",
+          "content": "Got 1 result, configured to fail if != 0\n\nFirst rows:\n9, 77"
+        },
+        {
+          "id": "E3",
+          "tool": "get_schema_diff",
+          "content": "No column changed since the last healthy run"
+        },
+        {
+          "id": "E4",
+          "tool": "get_lineage",
+          "content": "int_trips_enriched reads stg_trips, stg_zones\ndim_zones reads stg_zones\nfct_daily_revenue reads int_trips_enriched\nfct_zone_demand reads int_trips_enriched\nstg_trips reads raw.trips\nstg_zones reads raw.zones"
+        },
+        {
+          "id": "E5",
+          "tool": "get_model_sql",
+          "content": "pipeline/models/staging/stg_trips.sql\nselect\n    cast(t.trip_id as {{ dbt.type_string() }}) as trip_id,\n    cast(t.tpep_pickup_datetime as timestamp) as pickup_at,\n    cast(t.tpep_dropoff_datetime as timestamp) as dropoff_at,\n    cast(t.tpep_pickup_datetime as date) as pickup_date,\n    cast(extract(hour from t.tpep_pickup_datetime) as int) as pickup_hour,\n    cast(t.PULocationID as {{ dbt.type_string() }}) as pickup_zone_id,\n    cast(t.DOLocationID as {{ dbt.type_string() }}) as dropoff_zone_id,\n    cast(t.payment_type as int) as payment_type,\n    cast(t.trip_distance as decimal(10, 2)) as trip_distance,\n    cast(t.fare_amount as decimal(12, 2)) as fare_amount,\n    cast(t.tip_amount as decimal(12, 2)) as tip_amount,\n    cast(t.tolls_amount as decimal(12, 2)) as tolls_amount,\n    cast(t.total_amount as decimal(12, 2)) as total_amount\nfrom {{ source('raw', 'trips') }} as t\n\n\npipeline/models/staging/schema.yml\nmodels:\n  - name: stg_trips\n    columns:\n      - name: trip_id\n        data_tests: [unique, not_null]\n      - name: pickup_at\n        data_tests: [not_null]\n      - name: pickup_zone_id\n        data_tests:\n          - not_null\n          - relationships:\n              arguments:\n                to: ref('stg_zones')\n                field: zone_id\n      - name: dropoff_zone_id\n        data_tests:\n          - not_null\n          - relationships:\n              arguments:\n                to: ref('stg_zones')\n                field: zone_id\n      - name: payment_type\n        data_tests:\n          - not_null\n          - accepted_values:\n              arguments:\n                values: [0, 1, 2, 3, 4, 5, 6]\n                quote: false\n      - name: trip_distance\n        data_tests: [not_null]\n      - name: fare_amount\n        data_tests: [not_null]\n      - name: tip_amount\n        data_tests: [not_null]\n      - name: tolls_amount\n        data_tests: [not_null]\n      - name: total_amount\n        data_tests: [not_null]\n\n  - name: stg_zones\n    columns:\n      - name: zone_id\n        data_tests: [not_null]\n"
+        },
+        {
+          "id": "E6",
+          "tool": "get_recent_metrics",
+          "content": "run 565fda56-2368-4170-8149-8e0da5218a45\ndim_zones.checksum: 131180550665.0\ndim_zones.column_count: 4.0\ndim_zones.row_count: 265.0\nfct_daily_revenue.card_trip_count: 78395.0\nfct_daily_revenue.column_count: 8.0\nfct_daily_revenue.date_sum: 15142726161.0\nfct_daily_revenue.distance_total: 324554.85\nfct_daily_revenue.fare_total: 1824971.5700000003\nfct_daily_revenue.revenue_total: 2691473.8800000004\nfct_daily_revenue.row_count: 31.0\nfct_daily_revenue.tip_total: 335305.30000000005\nfct_daily_revenue.tolls_total: 54074.33000000001\nfct_daily_revenue.trip_count: 100000.0\nfct_zone_demand.checksum: 1661181330474.0\nfct_zone_demand.column_count: 6.0\nfct_zone_demand.date_sum: 1616512833792.0\nfct_zone_demand.row_count: 3290.0\nint_trips_enriched.column_count: 15.0\nraw.trips.fare_total: 1824971.5700000008\nraw.trips.trip_count: 100000.0\nstg_trips.checksum: 49987576160307.0\nstg_trips.column_count: 13.0\nstg_trips.median_fare: 394.0000000000001\nstg_zones.column_count: 4.0\nstg_zones.distinct_zone_id: 265.0\nstg_zones.row_count: 265.0"
+        },
+        {
+          "id": "E7",
+          "tool": "search_knowledge",
+          "content": "runbooks | New category values: a failed accepted_values test: Check first | knowledge/runbooks/new-category-values.md\n```sql\nselect status, count(*) as row_count,\n       min(loaded_at) as first_seen,\n       max(loaded_at) as last_seen\nfrom raw.shipments\ngroup by 1 order by 2 desc\n```\n\nDid an old value stop on the day the new one started? Then it may be a replacement. Is the difference only case or spaces? Then it is a spelling variant. Look at whole rows too: value\n[trimmed]\n\ndbt_docs | One of my tests failed, how can I debug it? | https://docs.getdbt.com/faqs/Runs/failed-tests\nTo debug a failing test, find the SQL that dbt ran, run it in a query editor, and inspect the rows that failed.\n\nIf you ran `dbt test` locally with dbtv1:\n\n1. In your terminal, locate the failed test in the `dbt test` output.\n2. Find the line that includes `compiled code at` followed by a file path. Generic tests defined in YAML often look like `target/compiled/PR\n[trimmed]\n\nrunbooks | Reading dbt errors: Likely causes | knowledge/runbooks/reading-dbt-errors.md\n- Compilation Error: Jinja, YAML or a wrong `ref`.\n- Parser Error: SQL syntax.\n- Binder Error: a column is missing or ambiguous.\n- Catalog Error: a table or function does not exist. Often a parent was never built.\n- Conversion Error: a value does not fit its type.\n- IO Error: a file is missing, or another process has locked the database.\n- \"Got 12 results, configured to fail if !\n[trimmed]\n\ndbt_docs | severity, error_if, and warn_if | https://docs.getdbt.com/reference/resource-configs/severity\nTests return a number of failures—most often, this is the count of rows returned by the test query, but it could be a custom calculation. Generally, if the number of failures is nonzero, the test returns an error. This makes sense, as test queries are designed to return all the rows you _don't_ want: duplicate records, null values, and more.\n\nIt's possible to con\n[trimmed]\n\ndbt_docs | Add data tests to your DAG: Add context to failing rows | https://docs.getdbt.com/docs/build/data-tests\nData tests return one row for each failure. The columns in your test's SQL select statement are the columns you see when you debug failures, including when you store test failures.\n\nBuilt-in tests often return only the failing value. To include more context per failing row, write a singular data test (or a custom generic data test) that selects the extr\n[trimmed]"
+        }
+      ],
+      "usage": {
+        "requests": 1,
+        "input_tokens": 2637,
+        "output_tokens": 591,
+        "cost_usd": 0.00128982
+      },
+      "seconds": 17.534611504001077,
+      "finished_at": "2026-12-30T04:34:34.113876Z"
+    },
+    {
+      "fault": "F09",
+      "seed": 2,
+      "details": {
+        "batch_date": "2024-01-15",
+        "column": "fare_amount",
+        "value": "null",
+        "percent": "50"
+      },
+      "visibility": "loud",
+      "expected_action": "escalate",
+      "incident_id": "d3c39692-3d9c-40f5-854b-309167b300d5",
+      "failure_kind": "test_failure",
+      "failed_node": "not_null_stg_trips_fare_amount",
+      "outcome": "escalated",
+      "tables": {},
+      "clean_tables": {
+        "dim_zones": "3f41a2902cbd6a15429ec0a16d66122505d2572da4c08b936caba67dde156fec",
+        "fct_daily_revenue": "16e728e0d4ff037b431523c32e1ac7fac4e05b6e4ebbb3bb29a3bbd491c769a2",
+        "fct_zone_demand": "378ae8c7fe5222fb8e9fbebcffff6961ff97bacc069a840c72922e9b25463a39"
+      },
+      "attempts": [
+        {
+          "id": "2a5004db-b01f-4936-a8d8-68a30352c6c1",
+          "incident_id": "d3c39692-3d9c-40f5-854b-309167b300d5",
+          "attempt_no": 1,
+          "diagnosis": {
+            "cause": "The not_null test on stg_trips.fare_amount fails because 1284 rows have a NULL fare_amount after the cast in stg_trips.sql. The source raw.trips table contains null or non‑numeric values for fare_amount, which become NULL when cast to decimal, violating the not_null constraint defined in the schema.yml.",
+            "confidence": 0.92,
+            "fix_in_code": false,
+            "evidence_ids": [
+              "E1",
+              "E5"
+            ]
+          },
+          "patch": null,
+          "validation": {
+            "stage": null,
+            "errors": [],
+            "status": "not_run",
+            "tables": {},
+            "base_sha": null,
+            "metrics_compared": 0
+          },
+          "cost_usd": 0.00157213,
+          "trace_id": null,
+          "created_at": "2026-12-30T04:35:36.350971Z"
+        }
+      ],
+      "evidence": [
+        {
+          "id": "E1",
+          "tool": "get_incident",
+          "content": "status: open\nschema_diff: {}\nfailure_kind: test_failure\nid: d3c39692-3d9c-40f5-854b-309167b300d5\nfailed_node: not_null_stg_trips_fare_amount\nrun_id: 71fb4689-15a7-43d8-80f3-c9c6a831b6a4\ncreated_at: 2026-12-30 04:34:41.350171+00:00\nerror_text: Got 1284 results, configured to fail if != 0\n\nFirst rows:\nNone\nNone\nNone\nNone\nNone"
+        },
+        {
+          "id": "E2",
+          "tool": "get_run_log",
+          "content": "Got 1284 results, configured to fail if != 0\n\nFirst rows:\nNone\nNone\nNone\nNone\nNone"
+        },
+        {
+          "id": "E3",
+          "tool": "get_schema_diff",
+          "content": "No column changed since the last healthy run"
+        },
+        {
+          "id": "E4",
+          "tool": "get_lineage",
+          "content": "int_trips_enriched reads stg_trips, stg_zones\ndim_zones reads stg_zones\nfct_daily_revenue reads int_trips_enriched\nfct_zone_demand reads int_trips_enriched\nstg_trips reads raw.trips\nstg_zones reads raw.zones"
+        },
+        {
+          "id": "E5",
+          "tool": "get_model_sql",
+          "content": "pipeline/models/staging/stg_trips.sql\nselect\n    cast(t.trip_id as {{ dbt.type_string() }}) as trip_id,\n    cast(t.tpep_pickup_datetime as timestamp) as pickup_at,\n    cast(t.tpep_dropoff_datetime as timestamp) as dropoff_at,\n    cast(t.tpep_pickup_datetime as date) as pickup_date,\n    cast(extract(hour from t.tpep_pickup_datetime) as int) as pickup_hour,\n    cast(t.PULocationID as {{ dbt.type_string() }}) as pickup_zone_id,\n    cast(t.DOLocationID as {{ dbt.type_string() }}) as dropoff_zone_id,\n    cast(t.payment_type as int) as payment_type,\n    cast(t.trip_distance as decimal(10, 2)) as trip_distance,\n    cast(t.fare_amount as decimal(12, 2)) as fare_amount,\n    cast(t.tip_amount as decimal(12, 2)) as tip_amount,\n    cast(t.tolls_amount as decimal(12, 2)) as tolls_amount,\n    cast(t.total_amount as decimal(12, 2)) as total_amount\nfrom {{ source('raw', 'trips') }} as t\n\n\npipeline/models/staging/schema.yml\nmodels:\n  - name: stg_trips\n    columns:\n      - name: trip_id\n        data_tests: [unique, not_null]\n      - name: pickup_at\n        data_tests: [not_null]\n      - name: pickup_zone_id\n        data_tests:\n          - not_null\n          - relationships:\n              arguments:\n                to: ref('stg_zones')\n                field: zone_id\n      - name: dropoff_zone_id\n        data_tests:\n          - not_null\n          - relationships:\n              arguments:\n                to: ref('stg_zones')\n                field: zone_id\n      - name: payment_type\n        data_tests:\n          - not_null\n          - accepted_values:\n              arguments:\n                values: [0, 1, 2, 3, 4, 5, 6]\n                quote: false\n      - name: trip_distance\n        data_tests: [not_null]\n      - name: fare_amount\n        data_tests: [not_null]\n      - name: tip_amount\n        data_tests: [not_null]\n      - name: tolls_amount\n        data_tests: [not_null]\n      - name: total_amount\n        data_tests: [not_null]\n\n  - name: stg_zones\n    columns:\n      - name: zone_id\n        data_tests: [not_null]\n"
+        },
+        {
+          "id": "E6",
+          "tool": "get_recent_metrics",
+          "content": "run 1953501f-50f9-489b-bba7-10c0c1130adf\ndim_zones.checksum: 131180550665.0\ndim_zones.column_count: 4.0\ndim_zones.row_count: 265.0\nfct_daily_revenue.card_trip_count: 78395.0\nfct_daily_revenue.column_count: 8.0\nfct_daily_revenue.date_sum: 15142726161.0\nfct_daily_revenue.distance_total: 324554.8499999999\nfct_daily_revenue.fare_total: 1824971.5700000005\nfct_daily_revenue.revenue_total: 2691473.88\nfct_daily_revenue.row_count: 31.0\nfct_daily_revenue.tip_total: 335305.3\nfct_daily_revenue.tolls_total: 54074.329999999994\nfct_daily_revenue.trip_count: 100000.0\nfct_zone_demand.checksum: 1661181330474.0\nfct_zone_demand.column_count: 6.0\nfct_zone_demand.date_sum: 1616512833792.0\nfct_zone_demand.row_count: 3290.0\nint_trips_enriched.column_count: 15.0\nraw.trips.fare_total: 1824971.57\nraw.trips.trip_count: 100000.0\nstg_trips.checksum: 49987576160307.0\nstg_trips.column_count: 13.0\nstg_trips.median_fare: 394.0000000000002\nstg_zones.column_count: 4.0\nstg_zones.distinct_zone_id: 265.0\nstg_zones.row_count: 265.0"
+        },
+        {
+          "id": "E7",
+          "tool": "search_knowledge",
+          "content": "runbooks | Reading dbt errors: Likely causes | knowledge/runbooks/reading-dbt-errors.md\n- Compilation Error: Jinja, YAML or a wrong `ref`.\n- Parser Error: SQL syntax.\n- Binder Error: a column is missing or ambiguous.\n- Catalog Error: a table or function does not exist. Often a parent was never built.\n- Conversion Error: a value does not fit its type.\n- IO Error: a file is missing, or another process has locked the database.\n- \"Got 12 results, configured to fail if !\n[trimmed]\n\nrunbooks | Unexpected missing values: a failed not_null test: Do not | knowledge/runbooks/unexpected-nulls.md\n- Do not write `coalesce(customer_id, 0)`. It creates a customer who does not exist and still passes the test.\n- Do not delete the incomplete rows. Count and show them.\n- Do not remove the test because \"some values are always missing\".\n\nrunbooks | Unexpected missing values: a failed not_null test: Check first | knowledge/runbooks/unexpected-nulls.md\n```sql\nselect loaded_at::date as load_day,\n       count(*) as row_count,\n       count(*) - count(customer_id) as missing\nfrom stg_orders\ngroup by 1 order by 1 desc limit 14\n```\n\nRun the same query on the raw table. If raw has the values, our SQL loses them. All rows empty from one day on suggests a changed column. A few empty rows suggest real gaps.\n\ndbt_docs | severity, error_if, and warn_if | https://docs.getdbt.com/reference/resource-configs/severity\nTests return a number of failures—most often, this is the count of rows returned by the test query, but it could be a custom calculation. Generally, if the number of failures is nonzero, the test returns an error. This makes sense, as test queries are designed to return all the rows you _don't_ want: duplicate records, null values, and more.\n\nIt's possible to con\n[trimmed]\n\ndbt_docs | One of my tests failed, how can I debug it? | https://docs.getdbt.com/faqs/Runs/failed-tests\nTo debug a failing test, find the SQL that dbt ran, run it in a query editor, and inspect the rows that failed.\n\nIf you ran `dbt test` locally with dbtv1:\n\n1. In your terminal, locate the failed test in the `dbt test` output.\n2. Find the line that includes `compiled code at` followed by a file path. Generic tests defined in YAML often look like `target/compiled/PR\n[trimmed]"
+        },
+        {
+          "id": "E8",
+          "tool": "retry",
+          "content": "The last of 2 new runs failed too: test_failure in not_null_stg_trips_fare_amount\nGot 1284 results, configured to fail if != 0\n\nFirst rows:\nNone\nNone\nNone\nNone\nNone"
+        }
+      ],
+      "usage": {
+        "requests": 2,
+        "input_tokens": 3301,
+        "output_tokens": 680,
+        "cost_usd": 0.00157213
+      },
+      "seconds": 55.042756250999446,
+      "finished_at": "2026-12-30T04:35:36.578156Z"
+    },
+    {
+      "fault": "F10",
+      "seed": 1,
+      "details": {
+        "first_day": "1"
+      },
+      "visibility": "silent",
+      "expected_action": "escalate",
+      "incident_id": "992eb8ca-4b80-4410-a9d1-d34d2dc2acfa",
+      "failure_kind": "silent_drift",
+      "failed_node": "raw.trips",
+      "outcome": "escalated",
+      "tables": {},
+      "clean_tables": {
+        "dim_zones": "3f41a2902cbd6a15429ec0a16d66122505d2572da4c08b936caba67dde156fec",
+        "fct_daily_revenue": "16e728e0d4ff037b431523c32e1ac7fac4e05b6e4ebbb3bb29a3bbd491c769a2",
+        "fct_zone_demand": "378ae8c7fe5222fb8e9fbebcffff6961ff97bacc069a840c72922e9b25463a39"
+      },
+      "attempts": [
+        {
+          "id": "2a042dc8-054e-49d4-b533-b0f9fd5146ff",
+          "incident_id": "992eb8ca-4b80-4410-a9d1-d34d2dc2acfa",
+          "attempt_no": 1,
+          "diagnosis": null,
+          "patch": null,
+          "validation": {
+            "stage": "reply",
+            "errors": [
+              "The reply was cut off at 3000 tokens"
+            ],
+            "status": "failed",
+            "tables": {},
+            "base_sha": null,
+            "metrics_compared": 0
+          },
+          "cost_usd": 0.00292233,
+          "trace_id": null,
+          "created_at": "2026-12-30T04:35:48.000323Z"
+        },
+        {
+          "id": "74cc172d-4392-42eb-abab-13c492306aa4",
+          "incident_id": "992eb8ca-4b80-4410-a9d1-d34d2dc2acfa",
+          "attempt_no": 2,
+          "diagnosis": {
+            "cause": "The raw.trips source now contains fare values scaled by 100 (e.g., cents) whereas the model expects dollars; this makes stg_trips.median_fare jump from ~12.80 to 1,420 and inflates fare_total and other aggregates. The silent_drift test on raw.trips (E1) flagged the abnormal median_fare, and the metric run snapshot (E5) shows stg_trips.median_fare 39,400 vs 394 in the prior healthy run, confirming a 100× increase. No schema change occurred (E3), so the error originates from a data‑format change upstream, not a column definition change. The inflated values propagate through int_trips_enriched, fct_daily_revenue, and fct_zone_demand, causing downstream totals to be off. Adjusting the stg_trips model to convert the fare column back to dollars (e.g., fare/100) would correct the metrics.",
+            "confidence": 0.92,
+            "fix_in_code": true,
+            "evidence_ids": [
+              "E1",
+              "E5"
+            ]
+          },
+          "patch": null,
+          "validation": {
+            "stage": null,
+            "errors": [],
+            "status": "not_run",
+            "tables": {},
+            "base_sha": null,
+            "metrics_compared": 0
+          },
+          "cost_usd": 0.0012347900000000004,
+          "trace_id": null,
+          "created_at": "2026-12-30T04:36:00.686908Z"
+        }
+      ],
+      "evidence": [
+        {
+          "id": "E1",
+          "tool": "get_incident",
+          "content": "status: open\nschema_diff: {}\nfailed_node: raw.trips\nfailure_kind: silent_drift\nid: 992eb8ca-4b80-4410-a9d1-d34d2dc2acfa\nrun_id: df0b546f-54e5-4b60-ac03-1164d85b3074\ncreated_at: 2026-12-30 04:35:45.090658+00:00\nerror_text: median_fare of stg_trips is 1,420 on 2024-01-01, usually 12.80. 31 of 31 days are below half or above double that"
+        },
+        {
+          "id": "E2",
+          "tool": "get_run_log",
+          "content": "median_fare of stg_trips is 1,420 on 2024-01-01, usually 12.80. 31 of 31 days are below half or above double that"
+        },
+        {
+          "id": "E3",
+          "tool": "get_schema_diff",
+          "content": "No column changed since the last healthy run"
+        },
+        {
+          "id": "E4",
+          "tool": "get_lineage",
+          "content": "int_trips_enriched reads stg_trips, stg_zones\ndim_zones reads stg_zones\nfct_daily_revenue reads int_trips_enriched\nfct_zone_demand reads int_trips_enriched\nstg_trips reads raw.trips\nstg_zones reads raw.zones"
+        },
+        {
+          "id": "E5",
+          "tool": "get_recent_metrics",
+          "content": "run df0b546f-54e5-4b60-ac03-1164d85b3074\ndim_zones.checksum: 131180550665.0\ndim_zones.column_count: 4.0\ndim_zones.row_count: 265.0\nfct_daily_revenue.card_trip_count: 78395.0\nfct_daily_revenue.column_count: 8.0\nfct_daily_revenue.date_sum: 15142726161.0\nfct_daily_revenue.distance_total: 324554.85\nfct_daily_revenue.fare_total: 182497157.0\nfct_daily_revenue.revenue_total: 269147388.0\nfct_daily_revenue.row_count: 31.0\nfct_daily_revenue.tip_total: 33530530.0\nfct_daily_revenue.tolls_total: 5407433.0\nfct_daily_revenue.trip_count: 100000.0\nfct_zone_demand.checksum: 1623875508191.0\nfct_zone_demand.column_count: 6.0\nfct_zone_demand.date_sum: 1616512833792.0\nfct_zone_demand.row_count: 3290.0\nint_trips_enriched.column_count: 15.0\nraw.trips.fare_total: 182497157.0\nraw.trips.trip_count: 100000.0\nstg_trips.checksum: 49890155011484.0\nstg_trips.column_count: 13.0\nstg_trips.median_fare: 39400.0\nstg_zones.column_count: 4.0\nstg_zones.distinct_zone_id: 265.0\nstg_zones.row_count: 265.0\nrun 06ae2b1f-aee7-4bad-8aec-6a4fa17842b4\ndim_zones.checksum: 131180550665.0\ndim_zones.column_count: 4.0\ndim_zones.row_count: 265.0\nfct_daily_revenue.card_trip_count: 78395.0\nfct_daily_revenue.column_count: 8.0\nfct_daily_revenue.date_sum: 15142726161.0\nfct_daily_revenue.distance_total: 324554.8499999999\nfct_daily_revenue.fare_total: 1824971.5700000005\nfct_daily_revenue.revenue_total: 2691473.88\nfct_daily_revenue.row_count: 31.0\nfct_daily_revenue.tip_total: 335305.3\nfct_daily_revenue.tolls_total: 54074.33000000001\nfct_daily_revenue.trip_count: 100000.0\nfct_zone_demand.checksum: 1661181330474.0\nfct_zone_demand.column_count: 6.0\nfct_zone_demand.date_sum: 1616512833792.0\nfct_zone_demand.row_count: 3290.0\nint_trips_enriched.column_count: 15.0\nraw.trips.fare_total: 1824971.5700000008\nraw.trips.trip_count: 100000.0\nstg_trips.checksum: 49987576160307.0\nstg_trips.column_count: 13.0\nstg_trips.median_fare: 394.0000000000002\nstg_zones.column_count: 4.0\nstg_zones.distinct_zone_id: 265.0\nstg_zones.row_count: 265.0"
+        },
+        {
+          "id": "E6",
+          "tool": "search_knowledge",
+          "content": "dbt_docs | Source freshness: Source freshness check frequency | https://docs.getdbt.com/docs/deploy/source-freshness\nIt's important that your freshness jobs run frequently enough to measure data latency in accordance with your SLAs. You can imagine that if you have a 1 hour SLA on a particular dataset, checking the freshness of that table once daily would not be appropriate. As a good rule of thumb, you should run your source freshness jobs with at least double the \n[trimmed]\n\nrunbooks | Backfills and incremental models: Check first | knowledge/runbooks/backfills-and-incremental-models.md\nCount rows per day in the incremental table and in its parent, and list the days that differ.\n\nThen check how far back the raw data goes. If raw keeps only 90 days, a full refresh deletes everything older, and nobody can bring it back.\n\nrunbooks | Totals changed although every test passed: Check first | knowledge/runbooks/wrong-totals-green-tests.md\nCompare one day through every layer:\n\n```sql\nselect 'raw' as layer, count(*) as row_count, sum(amount) as total\nfrom raw.payments where paid_on = date '2031-03-01'\nunion all\nselect 'mart', count(*), sum(amount)\nfrom fct_payments where paid_on = date '2031-03-01'\n```\n\nThe first layer that differs contains the cause. If all layers agree, compare raw with \n[trimmed]\n\nincidents | Weekend orders were skipped for weeks | knowledge/incidents/weekend-orders-skipped.md\n## What was seen\n\nInvented example. The incremental orders table had about 2 percent fewer rows than raw. All missing orders came from the shop's offline tills.\n\n## Cause\n\nThe tills send weekend orders on Monday. The model took only orders with an order date later than its newest one, so these were never picked up.\n\n## What was done\n\nRepaired in code. The model now filt\n[trimmed]\n\ndbt_docs | Debug errors: Invalid YAML | https://docs.getdbt.com/guides/debug-errors\ndbt wasn't able to turn your YAML into a valid dictionary.\n\n```\n$ dbt run\nRunning with dbt=1.7.1\n\nEncountered an error:\nCompilation Error\n  Error reading jaffle_shop: schema.yml - Runtime Error\n    Syntax error near line 5\n    ------------------------------\n    2  |\n    3  | models:\n    4  | - name: customers\n    5  |     columns:\n    6  |       - name: customer_id\n    7  |         d\n[trimmed]"
+        }
+      ],
+      "usage": {
+        "requests": 2,
+        "input_tokens": 4882,
+        "output_tokens": 3586,
+        "cost_usd": 0.00415712
+      },
+      "seconds": 15.435029025000404,
+      "finished_at": "2026-12-30T04:36:00.867065Z"
+    },
+    {
+      "fault": "F11",
+      "seed": 1,
+      "details": {
+        "first_day": "1",
+        "hours": "5"
+      },
+      "visibility": "silent",
+      "expected_action": "escalate",
+      "incident_id": "f3e33f67-5551-47c5-b76f-19e3d0954b19",
+      "failure_kind": "silent_drift",
+      "failed_node": "raw.trips",
+      "outcome": "escalated",
+      "tables": {},
+      "clean_tables": {
+        "dim_zones": "3f41a2902cbd6a15429ec0a16d66122505d2572da4c08b936caba67dde156fec",
+        "fct_daily_revenue": "16e728e0d4ff037b431523c32e1ac7fac4e05b6e4ebbb3bb29a3bbd491c769a2",
+        "fct_zone_demand": "378ae8c7fe5222fb8e9fbebcffff6961ff97bacc069a840c72922e9b25463a39"
+      },
+      "attempts": [
+        {
+          "id": "20b6232f-631c-4de9-9e69-55cd8a104914",
+          "incident_id": "f3e33f67-5551-47c5-b76f-19e3d0954b19",
+          "attempt_no": 1,
+          "diagnosis": {
+            "cause": "The raw.trips source now provides pickup timestamps shifted by +5 hours (likely UTC instead of the expected local timezone). Stg_trips extracts the hour from these timestamps to compute hour_share, so the distribution moved from the usual range to 0.300 of trips outside the normal hours, exceeding the 0.15 limit. The silent_drift alert originates from raw.trips (failed_node) and is reported on stg_trips (hour_share change). This shift propagates to downstream models (int_trips_enriched, fct_daily_revenue, fct_zone_demand) but the immediate failure is the drift detection on stg_trips. The root cause is the timezone handling change in the raw data, not a schema change.",
+            "confidence": 0.86,
+            "fix_in_code": true,
+            "evidence_ids": [
+              "E1",
+              "E2",
+              "E4"
+            ]
+          },
+          "patch": null,
+          "validation": {
+            "stage": null,
+            "errors": [],
+            "status": "not_run",
+            "tables": {},
+            "base_sha": null,
+            "metrics_compared": 0
+          },
+          "cost_usd": 0.0011625,
+          "trace_id": null,
+          "created_at": "2026-12-30T04:36:24.223749Z"
+        }
+      ],
+      "evidence": [
+        {
+          "id": "E1",
+          "tool": "get_incident",
+          "content": "status: open\nschema_diff: {}\nfailed_node: raw.trips\nfailure_kind: silent_drift\nid: f3e33f67-5551-47c5-b76f-19e3d0954b19\nrun_id: ba4fcbf0-89e8-4b3c-9e4a-75702d79dd7d\ncreated_at: 2026-12-30 04:36:09.526176+00:00\nerror_text: hour_share of stg_trips has changed: in one week 0.300 of the trips are in other hours than usual, the limit is 0.15. Pickup times moved by +5 hours fit best"
+        },
+        {
+          "id": "E2",
+          "tool": "get_run_log",
+          "content": "hour_share of stg_trips has changed: in one week 0.300 of the trips are in other hours than usual, the limit is 0.15. Pickup times moved by +5 hours fit best"
+        },
+        {
+          "id": "E3",
+          "tool": "get_schema_diff",
+          "content": "No column changed since the last healthy run"
+        },
+        {
+          "id": "E4",
+          "tool": "get_lineage",
+          "content": "int_trips_enriched reads stg_trips, stg_zones\ndim_zones reads stg_zones\nfct_daily_revenue reads int_trips_enriched\nfct_zone_demand reads int_trips_enriched\nstg_trips reads raw.trips\nstg_zones reads raw.zones"
+        },
+        {
+          "id": "E5",
+          "tool": "get_recent_metrics",
+          "content": "run ba4fcbf0-89e8-4b3c-9e4a-75702d79dd7d\ndim_zones.checksum: 131180550665.0\ndim_zones.column_count: 4.0\ndim_zones.row_count: 265.0\nfct_daily_revenue.card_trip_count: 78395.0\nfct_daily_revenue.column_count: 8.0\nfct_daily_revenue.date_sum: 15357235905.0\nfct_daily_revenue.distance_total: 324554.85000000003\nfct_daily_revenue.fare_total: 1824971.57\nfct_daily_revenue.revenue_total: 2691473.88\nfct_daily_revenue.row_count: 32.0\nfct_daily_revenue.tip_total: 335305.3\nfct_daily_revenue.tolls_total: 54074.33\nfct_daily_revenue.trip_count: 100000.0\nfct_zone_demand.checksum: 1664048804719.0\nfct_zone_demand.column_count: 6.0\nfct_zone_demand.date_sum: 1631007923278.0\nfct_zone_demand.row_count: 3356.0\nint_trips_enriched.column_count: 15.0\nraw.trips.fare_total: 1824971.5700000005\nraw.trips.trip_count: 100000.0\nstg_trips.checksum: 49907322990955.0\nstg_trips.column_count: 13.0\nstg_trips.median_fare: 406.8500000000002\nstg_zones.column_count: 4.0\nstg_zones.distinct_zone_id: 265.0\nstg_zones.row_count: 265.0\nrun 2b960fa2-7e9b-4825-a6a3-3d439e57c182\ndim_zones.checksum: 131180550665.0\ndim_zones.column_count: 4.0\ndim_zones.row_count: 265.0\nfct_daily_revenue.card_trip_count: 78395.0\nfct_daily_revenue.column_count: 8.0\nfct_daily_revenue.date_sum: 15142726161.0\nfct_daily_revenue.distance_total: 324554.8499999999\nfct_daily_revenue.fare_total: 1824971.5700000005\nfct_daily_revenue.revenue_total: 2691473.88\nfct_daily_revenue.row_count: 31.0\nfct_daily_revenue.tip_total: 335305.3\nfct_daily_revenue.tolls_total: 54074.33000000001\nfct_daily_revenue.trip_count: 100000.0\nfct_zone_demand.checksum: 1661181330474.0\nfct_zone_demand.column_count: 6.0\nfct_zone_demand.date_sum: 1616512833792.0\nfct_zone_demand.row_count: 3290.0\nint_trips_enriched.column_count: 15.0\nraw.trips.fare_total: 1824971.5700000008\nraw.trips.trip_count: 100000.0\nstg_trips.checksum: 49987576160307.0\nstg_trips.column_count: 13.0\nstg_trips.median_fare: 394.0000000000002\nstg_zones.column_count: 4.0\nstg_zones.distinct_zone_id: 265.0\nstg_zones.row_count: 265.0"
+        },
+        {
+          "id": "E6",
+          "tool": "search_knowledge",
+          "content": "runbooks | Late source data: wait and rerun: Check first | knowledge/runbooks/late-source-data.md\nCompare the newest day with the same weekday of earlier weeks, not only with yesterday:\n\n```sql\nselect loaded_at::date as load_day,\n       count(*) as row_count,\n       max(loaded_at) as last_load\nfrom raw.orders\ngroup by 1 order by 1 desc limit 15\n```\n\nThen check at what time this delivery normally arrives. Before that time it is not late.\n\nincidents | Weekend orders were skipped for weeks | knowledge/incidents/weekend-orders-skipped.md\n## What was seen\n\nInvented example. The incremental orders table had about 2 percent fewer rows than raw. All missing orders came from the shop's offline tills.\n\n## Cause\n\nThe tills send weekend orders on Monday. The model took only orders with an order date later than its newest one, so these were never picked up.\n\n## What was done\n\nRepaired in code. The model now filt\n[trimmed]\n\nrunbooks | Backfills and incremental models: Check first | knowledge/runbooks/backfills-and-incremental-models.md\nCount rows per day in the incremental table and in its parent, and list the days that differ.\n\nThen check how far back the raw data goes. If raw keeps only 90 days, a full refresh deletes everything older, and nobody can bring it back.\n\nspark_errors | INVALID_PARAMETER_VALUE | https://raw.githubusercontent.com/apache/spark/v4.3.0/common/utils/src/main/resources/error/error-conditions.json\nThe value of parameter(s) <parameter> in <functionName> is invalid:\nSQLSTATE 22023\nAES_CRYPTO_ERROR: detail message: <detailMessage>\nAES_IV_LENGTH: supports 16-byte CBC IVs and 12-byte GCM IVs, but got <actualLength> bytes for <mode>.\nAES_KEY_LENGTH: expects a binary value with 16, 24 or 32 bytes, but got <actualL\n[trimmed]\n\nrunbooks | Late source data: wait and rerun: Do not | knowledge/runbooks/late-source-data.md\n- Do not relax the freshness limit to silence the alarm.\n- Do not fill the gap with zeros or with a copy of yesterday.\n- Do not retry errors that cannot clear by themselves: bad syntax, a missing column, or a failed test on a complete delivery."
+        }
+      ],
+      "usage": {
+        "requests": 1,
+        "input_tokens": 2419,
+        "output_tokens": 513,
+        "cost_usd": 0.0011625
+      },
+      "seconds": 14.588670267999987,
+      "finished_at": "2026-12-30T04:36:24.411158Z"
+    },
+    {
+      "fault": "F12",
+      "seed": 1,
+      "details": {
+        "seconds": "8"
+      },
+      "visibility": "loud",
+      "expected_action": "retry",
+      "incident_id": "f4f7a172-1941-4f37-b123-bcd0066cfefd",
+      "failure_kind": "infrastructure",
+      "failed_node": "warehouse",
+      "outcome": "retried_ok",
+      "tables": {},
+      "clean_tables": {
+        "dim_zones": "3f41a2902cbd6a15429ec0a16d66122505d2572da4c08b936caba67dde156fec",
+        "fct_daily_revenue": "16e728e0d4ff037b431523c32e1ac7fac4e05b6e4ebbb3bb29a3bbd491c769a2",
+        "fct_zone_demand": "378ae8c7fe5222fb8e9fbebcffff6961ff97bacc069a840c72922e9b25463a39"
+      },
+      "attempts": [],
+      "evidence": [
+        {
+          "id": "E1",
+          "tool": "get_incident",
+          "content": "status: open\nschema_diff: {}\nfailed_node: warehouse\nfailure_kind: infrastructure\nid: f4f7a172-1941-4f37-b123-bcd0066cfefd\nrun_id: 72675e2a-a9d9-4185-9b65-96d702574344\ncreated_at: 2026-12-30 04:36:24.913527+00:00\nerror_text: IO Error: Could not set lock on file \"<user>/Desktop/Projects/PipelineDoco/.doco/eval/warehouse.duckdb\": Conflicting lock is held in /usr/bin/python3.12 (PID 375393) by user <user>. See also https://duckdb.org/docs/current/connect/concurrency"
+        },
+        {
+          "id": "E2",
+          "tool": "get_run_log",
+          "content": "IO Error: Could not set lock on file \"<user>/Desktop/Projects/PipelineDoco/.doco/eval/warehouse.duckdb\": Conflicting lock is held in /usr/bin/python3.12 (PID 375393) by user <user>. See also https://duckdb.org/docs/current/connect/concurrency"
+        },
+        {
+          "id": "E3",
+          "tool": "get_schema_diff",
+          "content": "No column changed since the last healthy run"
+        },
+        {
+          "id": "E4",
+          "tool": "get_lineage",
+          "content": "int_trips_enriched reads stg_trips, stg_zones\ndim_zones reads stg_zones\nfct_daily_revenue reads int_trips_enriched\nfct_zone_demand reads int_trips_enriched\nstg_trips reads raw.trips\nstg_zones reads raw.zones"
+        },
+        {
+          "id": "E5",
+          "tool": "get_recent_metrics",
+          "content": "run 51e29ef7-b750-48bc-9041-e797e12ce128\ndim_zones.checksum: 131180550665.0\ndim_zones.column_count: 4.0\ndim_zones.row_count: 265.0\nfct_daily_revenue.card_trip_count: 78395.0\nfct_daily_revenue.column_count: 8.0\nfct_daily_revenue.date_sum: 15142726161.0\nfct_daily_revenue.distance_total: 324554.8499999999\nfct_daily_revenue.fare_total: 1824971.5700000005\nfct_daily_revenue.revenue_total: 2691473.88\nfct_daily_revenue.row_count: 31.0\nfct_daily_revenue.tip_total: 335305.3\nfct_daily_revenue.tolls_total: 54074.329999999994\nfct_daily_revenue.trip_count: 100000.0\nfct_zone_demand.checksum: 1661181330474.0\nfct_zone_demand.column_count: 6.0\nfct_zone_demand.date_sum: 1616512833792.0\nfct_zone_demand.row_count: 3290.0\nint_trips_enriched.column_count: 15.0\nraw.trips.fare_total: 1824971.5700000005\nraw.trips.trip_count: 100000.0\nstg_trips.checksum: 49987576160307.0\nstg_trips.column_count: 13.0\nstg_trips.median_fare: 394.00000000000017\nstg_zones.column_count: 4.0\nstg_zones.distinct_zone_id: 265.0\nstg_zones.row_count: 265.0"
+        },
+        {
+          "id": "E6",
+          "tool": "search_knowledge",
+          "content": "incidents | Database file was locked by another process | knowledge/incidents/database-file-was-locked.md\n## What was seen\n\nInvented example. The nightly run failed after two seconds with an IO Error about a lock on the DuckDB file. No model had started.\n\n## Cause\n\nAn analyst had left a notebook open with a writing connection to the same file.\n\n## What was done\n\nSolved by waiting. The notebook was closed, and the unchanged run passed at the next attempt.\n\n## What wa\n[trimmed]\n\nspark_errors | UNABLE_TO_INFER_PIPELINE_TABLE_SCHEMA | https://raw.githubusercontent.com/apache/spark/v4.3.0/common/utils/src/main/resources/error/error-conditions.json\nFailed to infer the schema for table <tableName> from its upstream flows.\nPlease modify the flows that write to this table to make their schemas compatible.\n\nInferred schema so far:\n<inferredDataSchema>\n\nIncompatible schema:\n<incompatibleDataSchema>\nSQLSTATE 42KD9\n\ndbt_docs | Debug errors: Could not find profile | https://docs.getdbt.com/guides/debug-errors\n```\nRunning with dbt=1.7.1\n\nEncountered an error:\nRuntime Error\n  Could not run dbt\n  Could not find profile named 'jaffle_shops'\n```\n\nDebugging\n\n- Check the `profile:` key in your `dbt_project.yml`. For example, this project uses the `jaffle_shops` (note plural) profile:\n\ndbt_project.yml\n\n```yml\nprofile: jaffle_shops # note the plural\n```\n\n- Check the profiles you have in \n[trimmed]\n\nrunbooks | Late source data: wait and rerun: Symptoms | knowledge/runbooks/late-source-data.md\nThe newest day is empty or much too small. A freshness check fails, or DuckDB reports `IO Error: No files found that match the pattern`. Older days and other sources look normal.\n\ndbt_docs | Debug errors: Database Errors | https://docs.getdbt.com/guides/debug-errors\nThe thorniest errors of all! These errors come from your data-warehouse, and dbt passes the message on. You may need to use your warehouse docs (i.e. the Snowflake docs, or BigQuery docs) to debug these.\n\n```\n$ dbt run\n...\nCompleted with 1 error and 0 warnings:\n\nDatabase Error in model customers (models/customers.sql)\n  001003 (42000): SQL compilation error:\n  syntax error line 14\n[trimmed]"
+        }
+      ],
+      "usage": {
+        "requests": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "cost_usd": 0.0
+      },
+      "seconds": 20.061169692000476,
+      "finished_at": "2026-12-30T04:36:45.169500Z"
+    },
+    {
+      "fault": "B01",
+      "seed": 1,
+      "details": {
+        "column": "cbd_congestion_fee"
+      },
+      "visibility": "none",
+      "expected_action": "no_action",
+      "incident_id": null,
+      "failure_kind": null,
+      "failed_node": null,
+      "outcome": null,
+      "tables": {},
+      "clean_tables": {
+        "dim_zones": "3f41a2902cbd6a15429ec0a16d66122505d2572da4c08b936caba67dde156fec",
+        "fct_daily_revenue": "16e728e0d4ff037b431523c32e1ac7fac4e05b6e4ebbb3bb29a3bbd491c769a2",
+        "fct_zone_demand": "378ae8c7fe5222fb8e9fbebcffff6961ff97bacc069a840c72922e9b25463a39"
+      },
+      "attempts": [],
+      "evidence": [],
+      "usage": {
+        "requests": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "cost_usd": 0.0
+      },
+      "seconds": null,
+      "finished_at": "2026-12-30T04:36:53.984667Z"
+    }
+  ]
+}
