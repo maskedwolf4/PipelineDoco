@@ -1,0 +1,183 @@
+{
+  "incident": {
+    "id": "284b052c-2856-4370-bfab-a637a7fb3294",
+    "run_id": "9bf847cf-593b-4855-ac1f-94287d68b6dd",
+    "failure_kind": "model_error",
+    "failed_node": "stg_trips",
+    "error_text": "Runtime Error in model stg_trips (models/staging/stg_trips.sql)\n  Conversion Error: Could not convert string \"$3.78\" to DECIMAL(12,2) when casting from source column tip_amount\n  \n  LINE 21:     cast(t.tip_amount as decimal(12, 2)) as tip_amount,\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^",
+    "schema_diff": {
+      "raw.trips": {
+        "added": {},
+        "removed": {},
+        "type_changed": {
+          "tip_amount": [
+            "DOUBLE",
+            "VARCHAR"
+          ]
+        }
+      }
+    },
+    "status": "fix_proposed",
+    "created_at": "2026-12-29T16:49:12.791441Z"
+  },
+  "attempts": [
+    {
+      "attempt_no": 1,
+      "diagnosis": {
+        "cause": "The source table raw.trips changed tip_amount from DOUBLE to VARCHAR and now contains values like \"$3.78\". In models/staging/stg_trips.sql the column is cast directly to decimal(12,2) (line 21), which fails to convert the currency‑formatted string, causing the model_error. The schema diff (E3) and error logs (E1,E2) confirm the type change and conversion error. The failure propagates to downstream models that read stg_trips.",
+        "evidence_ids": [
+          "E1",
+          "E2",
+          "E3",
+          "E5"
+        ],
+        "confidence": 0.95,
+        "fix_in_code": true
+      },
+      "patch": "--- a/pipeline/models/staging/stg_trips.sql\n+++ b/pipeline/models/staging/stg_trips.sql\n@@ -9,7 +9,7 @@\n     cast(t.payment_type as int) as payment_type,\n     cast(t.trip_distance as decimal(10, 2)) as trip_distance,\n     cast(t.fare_amount as decimal(12, 2)) as fare_amount,\n-    cast(t.tip_amount as decimal(12, 2)) as tip_amount,\n+    cast(regexp_replace(t.tip_amount, '\\\\$', '') as decimal(12, 2)) as tip_amount,\n     cast(t.tolls_amount as decimal(12, 2)) as tolls_amount,\n     cast(t.total_amount as decimal(12, 2)) as total_amount\n from {{ source('raw', 'trips') }} as t\n",
+      "validation": {
+        "status": "failed",
+        "stage": "build",
+        "errors": [
+          "stg_trips: Runtime Error in model stg_trips (models/staging/stg_trips.sql)\n  Conversion Error: Could not convert string \"$3.78\" to DECIMAL(12,2)\n  \n  LINE 21:     cast(regexp_replace(t.tip_amount, '\\\\$', '') as decimal...\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^"
+        ],
+        "metrics_compared": 0,
+        "base_sha": "802ba6aac24b21036c795e7cc99e8cd41ca20c63",
+        "tables": {}
+      },
+      "cost_usd": 0.00219629
+    },
+    {
+      "attempt_no": 2,
+      "diagnosis": {
+        "cause": "The source column raw.trips.tip_amount changed type from DOUBLE to VARCHAR and now contains dollar‑sign strings (e.g. \"$3.78\"). In models/staging/stg_trips.sql the column is cast directly with cast(t.tip_amount as decimal(12,2)), which fails to convert the string to a decimal, causing the runtime error shown in E1 and E2. The schema diff (E3) confirms the type change, and the model SQL (E5) shows the offending cast. The previous repair attempted a regexp_replace but still raised the same conversion error, indicating the replace did not correctly remove the leading \"$\".",
+        "evidence_ids": [
+          "E1",
+          "E2",
+          "E3",
+          "E5"
+        ],
+        "confidence": 0.95,
+        "fix_in_code": true
+      },
+      "patch": "--- a/pipeline/models/staging/stg_trips.sql\n+++ b/pipeline/models/staging/stg_trips.sql\n@@ -9,7 +9,7 @@\n     cast(t.payment_type as int) as payment_type,\n     cast(t.trip_distance as decimal(10, 2)) as trip_distance,\n     cast(t.fare_amount as decimal(12, 2)) as fare_amount,\n-    cast(t.tip_amount as decimal(12, 2)) as tip_amount,\n+    cast(replace(t.tip_amount, '$', '') as decimal(12, 2)) as tip_amount,\n     cast(t.tolls_amount as decimal(12, 2)) as tolls_amount,\n     cast(t.total_amount as decimal(12, 2)) as total_amount\n from {{ source('raw', 'trips') }} as t\n",
+      "validation": {
+        "status": "passed",
+        "stage": null,
+        "errors": [],
+        "metrics_compared": 1068,
+        "base_sha": "802ba6aac24b21036c795e7cc99e8cd41ca20c63",
+        "tables": {
+          "dim_zones": "3f41a2902cbd6a15429ec0a16d66122505d2572da4c08b936caba67dde156fec",
+          "fct_zone_demand": "378ae8c7fe5222fb8e9fbebcffff6961ff97bacc069a840c72922e9b25463a39",
+          "fct_daily_revenue": "16e728e0d4ff037b431523c32e1ac7fac4e05b6e4ebbb3bb29a3bbd491c769a2"
+        }
+      },
+      "cost_usd": 0.0023849499999999994
+    }
+  ],
+  "evidence": [
+    {
+      "id": "E1",
+      "tool": "get_incident",
+      "content": "status: open\nfailed_node: stg_trips\nfailure_kind: model_error\nid: 284b052c-2856-4370-bfab-a637a7fb3294\nrun_id: 9bf847cf-593b-4855-ac1f-94287d68b6dd\ncreated_at: 2026-12-29 16:49:12.791441+00:00\nschema_diff: {'raw.trips': {'added': {}, 'removed': {}, 'type_changed': {'tip_amount': ['DOUBLE', 'VARCHAR']}}}\nerror_text: Runtime Error in model stg_trips (models/staging/stg_trips.sql)\n  Conversion Error: Could not convert string \"$3.78\" to DECIMAL(12,2) when casting from source column tip_amount\n  \n  LINE 21:     cast(t.tip_amount as decimal(12, 2)) as tip_amount,\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^"
+    },
+    {
+      "id": "E2",
+      "tool": "get_run_log",
+      "content": "Runtime Error in model stg_trips (models/staging/stg_trips.sql)\n  Conversion Error: Could not convert string \"$3.78\" to DECIMAL(12,2) when casting from source column tip_amount\n  \n  LINE 21:     cast(t.tip_amount as decimal(12, 2)) as tip_amount,\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^"
+    },
+    {
+      "id": "E3",
+      "tool": "get_schema_diff",
+      "content": "{\n \"raw.trips\": {\n  \"added\": {},\n  \"removed\": {},\n  \"type_changed\": {\n   \"tip_amount\": [\n    \"DOUBLE\",\n    \"VARCHAR\"\n   ]\n  }\n }\n}"
+    },
+    {
+      "id": "E4",
+      "tool": "get_lineage",
+      "content": "int_trips_enriched reads stg_trips, stg_zones\ndim_zones reads stg_zones\nfct_daily_revenue reads int_trips_enriched\nfct_zone_demand reads int_trips_enriched\nstg_trips reads raw.trips\nstg_zones reads raw.zones"
+    },
+    {
+      "id": "E5",
+      "tool": "get_model_sql",
+      "content": "pipeline/models/staging/stg_trips.sql\nselect\n    cast(t.trip_id as {{ dbt.type_string() }}) as trip_id,\n    cast(t.tpep_pickup_datetime as timestamp) as pickup_at,\n    cast(t.tpep_dropoff_datetime as timestamp) as dropoff_at,\n    cast(t.tpep_pickup_datetime as date) as pickup_date,\n    cast(extract(hour from t.tpep_pickup_datetime) as int) as pickup_hour,\n    cast(t.PULocationID as {{ dbt.type_string() }}) as pickup_zone_id,\n    cast(t.DOLocationID as {{ dbt.type_string() }}) as dropoff_zone_id,\n    cast(t.payment_type as int) as payment_type,\n    cast(t.trip_distance as decimal(10, 2)) as trip_distance,\n    cast(t.fare_amount as decimal(12, 2)) as fare_amount,\n    cast(t.tip_amount as decimal(12, 2)) as tip_amount,\n    cast(t.tolls_amount as decimal(12, 2)) as tolls_amount,\n    cast(t.total_amount as decimal(12, 2)) as total_amount\nfrom {{ source('raw', 'trips') }} as t\n\n\npipeline/models/staging/schema.yml\nmodels:\n  - name: stg_trips\n    columns:\n      - name: trip_id\n        data_tests: [unique, not_null]\n      - name: pickup_at\n        data_tests: [not_null]\n      - name: pickup_zone_id\n        data_tests:\n          - not_null\n          - relationships:\n              arguments:\n                to: ref('stg_zones')\n                field: zone_id\n      - name: dropoff_zone_id\n        data_tests:\n          - not_null\n          - relationships:\n              arguments:\n                to: ref('stg_zones')\n                field: zone_id\n      - name: payment_type\n        data_tests:\n          - not_null\n          - accepted_values:\n              arguments:\n                values: [0, 1, 2, 3, 4, 5, 6]\n                quote: false\n      - name: trip_distance\n        data_tests: [not_null]\n      - name: fare_amount\n        data_tests: [not_null]\n      - name: tip_amount\n        data_tests: [not_null]\n      - name: tolls_amount\n        data_tests: [not_null]\n      - name: total_amount\n        data_tests: [not_null]\n\n  - name: stg_zones\n    columns:\n      - name: zone_id\n        data_tests: [not_null]\n"
+    },
+    {
+      "id": "E6",
+      "tool": "get_recent_metrics",
+      "content": "run ddce2e2d-11e7-4a19-901a-c7343e71aa65\ndim_zones.checksum: 131180550665.0\ndim_zones.column_count: 4.0\ndim_zones.row_count: 265.0\nfct_daily_revenue.card_trip_count: 78395.0\nfct_daily_revenue.column_count: 8.0\nfct_daily_revenue.date_sum: 15142726161.0\nfct_daily_revenue.distance_total: 324554.85000000003\nfct_daily_revenue.fare_total: 1824971.57\nfct_daily_revenue.revenue_total: 2691473.88\nfct_daily_revenue.row_count: 31.0\nfct_daily_revenue.tip_total: 335305.3\nfct_daily_revenue.tolls_total: 54074.32999999999\nfct_daily_revenue.trip_count: 100000.0\nfct_zone_demand.checksum: 1661181330474.0\nfct_zone_demand.column_count: 6.0\nfct_zone_demand.date_sum: 1616512833792.0\nfct_zone_demand.row_count: 3290.0\nint_trips_enriched.column_count: 15.0\nraw.trips.fare_total: 1824971.5700000003\nraw.trips.trip_count: 100000.0\nstg_trips.checksum: 49987576160307.0\nstg_trips.column_count: 13.0\nstg_trips.median_fare: 394.0000000000002\nstg_zones.column_count: 4.0\nstg_zones.distinct_zone_id: 265.0\nstg_zones.row_count: 265.0"
+    },
+    {
+      "id": "E7",
+      "tool": "search_knowledge",
+      "content": "dbt_docs | About dbt retry command: Supported commands | https://docs.getdbt.com/reference/commands/retry\n1 of 5 START sql view model main.stg_customers ................................. [RUN]\n2 of 5 START sql view model main.stg_orders .................................... [RUN]\n3 of 5 START sql view model main.stg_payments .................................. [RUN]\n1 of 5 OK created sql view model main.stg_customers ............................ [OK in 0.06s]\n2 of 5 O\n[trimmed]\n\ndbt_docs | Debug errors: Invalid YAML | https://docs.getdbt.com/guides/debug-errors\ndbt wasn't able to turn your YAML into a valid dictionary.\n\n```\n$ dbt run\nRunning with dbt=1.7.1\n\nEncountered an error:\nCompilation Error\n  Error reading jaffle_shop: schema.yml - Runtime Error\n    Syntax error near line 5\n    ------------------------------\n    2  |\n    3  | models:\n    4  | - name: customers\n    5  |     columns:\n    6  |       - name: customer_id\n    7  |         d\n[trimmed]\n\nspark_errors | DECIMAL_SCALE_EXCEEDS_PRECISION | https://raw.githubusercontent.com/apache/spark/v4.3.0/common/utils/src/main/resources/error/error-conditions.json\nDecimal scale (<scale>) cannot be greater than precision (<precision>).\nSQLSTATE 22003\n\nrunbooks | Changed columns and types: Symptoms | knowledge/runbooks/changed-columns-and-types.md\n`Binder Error: Referenced column \"email\" not found`, `Conversion Error: Could not convert string`, or a contract error about names or types. The quiet form: a number arrives as text, so `'10'` sorts before `'9'`.\n\nspark_errors | NUMERIC_VALUE_OUT_OF_RANGE | https://raw.githubusercontent.com/apache/spark/v4.3.0/common/utils/src/main/resources/error/error-conditions.json\n\nSQLSTATE 22003\nWITHOUT_SUGGESTION: The <roundedValue> rounded half up from <originalValue> cannot be represented as Decimal(<precision>, <scale>).\nWITH_SUGGESTION: <value> cannot be represented as Decimal(<precision>, <scale>). If necessary set <config> to \"false\" to bypass this error, and return NULL instead."
+    }
+  ],
+  "steps": [
+    {
+      "seq": 0,
+      "node": "gather",
+      "attempt": 0,
+      "at": "2026-12-29T16:49:13.009421Z"
+    },
+    {
+      "seq": 1,
+      "node": "diagnose",
+      "attempt": 1,
+      "at": "2026-12-29T16:49:13.383100Z"
+    },
+    {
+      "seq": 2,
+      "node": "propose",
+      "attempt": 1,
+      "at": "2026-12-29T16:49:21.387224Z"
+    },
+    {
+      "seq": 3,
+      "node": "validate",
+      "attempt": 1,
+      "at": "2026-12-29T16:49:37.812557Z"
+    },
+    {
+      "seq": 4,
+      "node": "diagnose",
+      "attempt": 2,
+      "at": "2026-12-29T16:49:45.056880Z"
+    },
+    {
+      "seq": 5,
+      "node": "propose",
+      "attempt": 2,
+      "at": "2026-12-29T16:50:07.684239Z"
+    },
+    {
+      "seq": 6,
+      "node": "validate",
+      "attempt": 2,
+      "at": "2026-12-29T16:50:20.459490Z"
+    },
+    {
+      "seq": 7,
+      "node": "open_pr",
+      "attempt": 2,
+      "at": "2026-12-29T16:50:30.498473Z"
+    }
+  ],
+  "result": {
+    "incident_id": "284b052c-2856-4370-bfab-a637a7fb3294",
+    "outcome": "pr_opened",
+    "validation": "passed",
+    "attempts": 2,
+    "cost_usd": 0.0045812399999999994,
+    "confidence": 0.95,
+    "pr_url": null,
+    "pr_mode": "local",
+    "llm_mode": "live"
+  },
+  "job": null,
+  "recording": {
+    "recorded_at": "2026-12-29T16:50:30.488068Z",
+    "git_sha": "802ba6aac24b21036c795e7cc99e8cd41ca20c63",
+    "model": "openai/gpt-oss-120b"
+  }
+}

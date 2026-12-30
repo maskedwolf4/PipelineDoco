@@ -511,6 +511,19 @@ def job(user: str, job_id: str) -> Job | None:
         ).fetchone()
 
 
+def heal_job(user: str, incident_id: str) -> Job | None:
+    """The user's newest repair of this incident, or None when there was none."""
+    with connect() as con, con.cursor(row_factory=class_row(Job)) as cur:
+        return cur.execute(
+            f"""
+            select {JOB_COLUMNS} from jobs
+            where kind = 'heal' and incident_id = %s and user_id = %s
+            order by created_at desc limit 1
+            """,  # noqa: S608 - a constant
+            [incident_id, user],
+        ).fetchone()
+
+
 def user_incidents(user: str) -> list[IncidentRow]:
     """The incidents that the user's own breaks caused, newest first."""
     with connect() as con, con.cursor(row_factory=class_row(IncidentRow)) as cur:
