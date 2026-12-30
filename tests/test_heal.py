@@ -1052,7 +1052,7 @@ def test_every_node_is_traced(
     healing.heal()
 
     last = "escalate" if fails else "open_pr"
-    assert events == ["gather", "diagnose", "propose", "validate", last, "flush"]
+    assert events == ["gather", "decide", "diagnose", "propose", "validate", last, "flush"]
 
 
 @pytest.mark.parametrize("recovers", [True, False], ids=["recovers", "stays-broken"])
@@ -1073,7 +1073,7 @@ def test_retry_is_traced(
     healing.heal()
 
     after = [] if recovers else ["diagnose", "validate", "escalate"]
-    assert names == ["gather", "retry", *after]
+    assert names == ["gather", "decide", "retry", *after]
 
 
 # doco heal
@@ -1086,15 +1086,19 @@ def doco_heal(*args: str) -> Result:
 @pytest.mark.parametrize(
     ("options", "passed_on"),
     [
-        ([], ("local", False)),
-        (["--pr-mode", "github"], ("github", False)),
-        (["--force-bad-patch"], ("local", True)),
+        ([], ("local", False, False)),
+        (["--pr-mode", "github"], ("github", False, False)),
+        (["--force-bad-patch"], ("local", True, False)),
+        (["--triage-down"], ("local", False, True)),
     ],
-    ids=["defaults", "github", "bad-patch"],
+    ids=["defaults", "github", "bad-patch", "triage-down"],
 )
 @pytest.mark.parametrize("name", [INCIDENT_ID, "latest"], ids=["id", "latest"])
 def test_doco_heal_prints_the_result(
-    monkeypatch: pytest.MonkeyPatch, name: str, options: list[str], passed_on: tuple[str, bool]
+    monkeypatch: pytest.MonkeyPatch,
+    name: str,
+    options: list[str],
+    passed_on: tuple[str, bool, bool],
 ) -> None:
     calls = []
     healed = HealResult(
@@ -1110,18 +1114,24 @@ def test_doco_heal_prints_the_result(
     )
 
     def heal(
-        incident_id: str, *, pr_mode: PrMode = "local", force_bad_patch: bool = False
+        incident_id: str,
+        *,
+        pr_mode: PrMode = "local",
+        force_bad_patch: bool = False,
+        triage_down: bool = False,
     ) -> HealResult:
-        calls.append((incident_id, pr_mode, force_bad_patch))
+        calls.append((incident_id, pr_mode, force_bad_patch, triage_down))
         return healed
 
+    chosen = {"action": "fix", "source": "prompted_llm"}
     monkeypatch.setattr(agent_package, "heal", heal)
+    monkeypatch.setattr(agent_package, "triage", lambda incident_id: chosen)
     monkeypatch.setattr(postgres, "latest_incident", lambda: {"id": INCIDENT_ID})
 
     result = doco_heal(name, *options)
 
     assert result.exit_code == 0, result.stderr  # also when the healing gave up
-    assert json.loads(result.stdout) == healed.model_dump(mode="json")
+    assert json.loads(result.stdout) == healed.model_dump(mode="json") | {"triage": chosen}
     assert calls == [(INCIDENT_ID, *passed_on)]
 
 

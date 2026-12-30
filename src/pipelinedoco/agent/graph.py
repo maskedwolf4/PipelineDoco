@@ -1,4 +1,5 @@
-"""The healing graph: gather evidence, diagnose, propose a patch, test it, then open or escalate.
+"""The healing graph: gather evidence, choose a route, diagnose, propose a patch, test it, then open
+or escalate.
 A failure that can go away by itself is run again before the diagnosis.
 
 Every node may run again after a crash, so repeating one must do no harm.
@@ -9,9 +10,9 @@ import io
 import re
 import time
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager, suppress
+from contextlib import contextmanager, nullcontext, suppress
 from pathlib import PurePath
-from typing import Any, Literal, TypedDict
+from typing import Any, TypedDict
 
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.checkpoint.postgres import PostgresSaver
@@ -21,8 +22,9 @@ from langgraph.graph.state import CompiledStateGraph
 from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import BaseModel, ConfigDict
 
-from pipelinedoco import pipeline, sandbox
+from pipelinedoco import pipeline, sandbox, triage
 from pipelinedoco.adapters import git, github, postgres
+from pipelinedoco.adapters import mlflow as registry
 from pipelinedoco.adapters.llm import client, tracing
 from pipelinedoco.agent import prompts
 from pipelinedoco.core.contracts import (
@@ -34,18 +36,19 @@ from pipelinedoco.core.contracts import (
     Outcome,
     Patch,
     PrMode,
+    RelationDiff,
+    TriageAction,
     ValidationResult,
 )
 from pipelinedoco.core.policies.text import mask
 from pipelinedoco.mcp_server import server
+from pipelinedoco.triage import text
 
 MAX_EVIDENCE_CHARACTERS = 9_500  # all results together, so that the prompt fits the account limit
 MIN_DOCUMENT_CHARACTERS = 1_000  # what the retrieved documents keep when space is short
 SEARCH = "search_knowledge"
 MAX_NODE_CHARACTERS = 120  # in a search: the name of a test can hold a long list of values
 BAD_SQL = "select 1 as forced_bad_patch"  # the policy accepts it, the build does not
-
-Route = Literal["fix", "retry", "escalate"]
 
 
 class State(TypedDict, total=False):
@@ -56,10 +59,14 @@ class State(TypedDict, total=False):
     llm_mode: LlmMode
     force_bad_patch: bool
     rag: bool  # whether it may search the knowledge base
+    triage_down: bool  # whether the model registry has to be out of reach, for a test
     max_attempts: int
     retry_waits: list[int]  # seconds before each new run
     evidence: list[dict[str, Any]]
-    route: Route
+    rule: TriageAction | None  # what plain code decided
+    failure_text: str  # all that the triage model reads
+    triage: dict[str, Any]  # who chose the first route, and why
+    route: TriageAction
     attempt: int
     diagnosis: dict[str, Any] | None  # of this attempt
     confidence: float  # of the last good diagnosis
@@ -83,25 +90,11 @@ class ProposedEdits(BaseModel):
     edits: list[FileEdit]
 
 
-def triage(failure_kind: str, failed_node: str) -> Route:
-    match failure_kind:
-        case FailureKind.SOURCE_MISSING | FailureKind.INFRASTRUCTURE:
-            return "retry"
-        case FailureKind.MODEL_ERROR | FailureKind.TEST_FAILURE:
-            return "fix"
-        # Only the owner of the source knows whether its new numbers are right (D35).
-        case FailureKind.SILENT_DRIFT if not failed_node.startswith("raw."):
-            return "fix"
-    return "escalate"
-
-
-def _column_is_gone(schema_diff: str) -> bool:
-    """Whether a source lost a column and got no new one. False when the diff cannot be read."""
-    try:
-        diffs = prompts.SCHEMA_DIFF.validate_json(schema_diff)
-    except ValueError:
-        return False
-    return any(diff.removed and not diff.added for diff in diffs.values())
+def _schema_diff(shown: str, record: str) -> dict[str, RelationDiff] | None:
+    """The changes in the source. None: not known, or it cannot be read."""
+    with suppress(ValueError):
+        return prompts.SCHEMA_DIFF.validate_json(shown)
+    return {} if _field(record, "schema_diff") == "{}" else None
 
 
 def _field(record: str, name: str) -> str:
@@ -156,19 +149,35 @@ def gather(state: State) -> State:
         # The error of a failed test can be a bare count. Its name says what was tested.
         error = results.get("get_run_log", "")[:500]
         call(SEARCH, query=f"{kind} in {node[:MAX_NODE_CHARACTERS]}\n{error}")
-    route = triage(kind, node)
-    # Nothing can take the place of what is gone, so a patch could only make values up. This also
-    # stops a repair when the lost column was unused: one escalation too many is the safe side.
-    if (
-        route == "fix"
-        and kind == FailureKind.MODEL_ERROR
-        and _column_is_gone(results.get("get_schema_diff", ""))
-    ):
-        route = "escalate"
-    return {"evidence": _numbered(list(results.items())), "route": route}
+    # Both from the whole results: the evidence is trimmed.
+    diff = _schema_diff(results.get("get_schema_diff", ""), record)
+    rule = triage.hard_rule(kind, node, diff)
+    log = results.get("get_run_log", "")
+    return {
+        "evidence": _numbered(list(results.items())),
+        "rule": rule,
+        "failure_text": "" if rule else text.clean(FailureKind(kind), node, log, diff),
+    }
 
 
-def _after_gather(state: State) -> str:
+def decide(state: State) -> State:
+    """Choose the route: a hard rule if there is one, otherwise the triage model."""
+    if rule := state["rule"]:
+        decision = triage.Decision(
+            action=rule,
+            confidence=None,
+            source="rule",
+            version=None,
+            reason="Plain code decides this kind of failure",
+        )
+    else:
+        with registry.outage() if state["triage_down"] else nullcontext():
+            decision = triage.choose(state["failure_text"], state["incident_id"])
+    saved = decision.model_dump() | {"reason": _clean(decision.reason)}
+    return {"triage": saved, "route": decision.action}
+
+
+def _after_decide(state: State) -> str:
     return "retry" if state["route"] == "retry" else "diagnose"
 
 
@@ -434,10 +443,11 @@ def build_graph(
     checkpointer: BaseCheckpointSaver[Any],
 ) -> CompiledStateGraph[State, None, State, State]:
     graph = StateGraph(State)
-    for node in (gather, retry, diagnose, propose, validate, open_pr, escalate):
+    for node in (gather, decide, retry, diagnose, propose, validate, open_pr, escalate):
         graph.add_node(node.__name__, _traced(node))  # type: ignore[call-overload]  # a Callable has no parameter names
     graph.add_edge(START, "gather")
-    graph.add_conditional_edges("gather", _after_gather, ["retry", "diagnose"])
+    graph.add_edge("gather", "decide")
+    graph.add_conditional_edges("decide", _after_decide, ["retry", "diagnose"])
     graph.add_conditional_edges("retry", _after_retry, ["diagnose", END])
     graph.add_conditional_edges("diagnose", _after_diagnose, ["propose", "validate"])
     graph.add_edge("propose", "validate")

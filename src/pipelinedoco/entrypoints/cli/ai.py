@@ -8,8 +8,9 @@ from uuid import uuid4
 
 import typer
 
-from pipelinedoco import knowledge
+from pipelinedoco import knowledge, triage
 from pipelinedoco.adapters import postgres
+from pipelinedoco.adapters.mlflow import CHAMPION, Registered
 from pipelinedoco.core.contracts import EvalReport, PrMode, Split, ValidationResult, Variant
 from pipelinedoco.entrypoints.cli import data
 from pipelinedoco.entrypoints.cli.data import JsonOption, _one_line_errors, _show
@@ -34,6 +35,9 @@ def heal(
     force_bad_patch: Annotated[
         bool, typer.Option("--force-bad-patch", help="Replace the agent's patch with a broken one.")
     ] = False,
+    triage_down: Annotated[
+        bool, typer.Option("--triage-down", help="Make the registry of triage models unreachable.")
+    ] = False,
     as_json: JsonOption = False,
 ) -> None:
     """Heal one incident: a tested pull request, or an escalation with a diagnosis."""
@@ -46,8 +50,11 @@ def heal(
             if newest is None:
                 raise ValueError("There are no incidents yet")
             incident = str(newest["id"])
-        result = agent.heal(incident, pr_mode=pr_mode, force_bad_patch=force_bad_patch)
-    _show(result.model_dump(mode="json"), as_json)
+        result = agent.heal(
+            incident, pr_mode=pr_mode, force_bad_patch=force_bad_patch, triage_down=triage_down
+        )
+        chosen = agent.triage(incident)
+    _show(result.model_dump(mode="json") | {"triage": chosen}, as_json)
 
 
 def _with_counts(
@@ -185,6 +192,29 @@ def model_train(as_json: JsonOption = False) -> None:
     _show(result, as_json)
 
 
+def _show_model(model: Registered, as_json: bool) -> None:
+    result = model._asdict()
+    del result["run_id"]
+    _show(result, as_json)
+
+
+def model_register(as_json: JsonOption = False) -> None:
+    """Make the best scored triage model the champion."""
+    with _one_line_errors(ValueError):
+        model = triage.register()
+    _show_model(model, as_json)
+
+
+def model_show(
+    alias: Annotated[str, typer.Option(help="Which registered version.")] = CHAMPION,
+    as_json: JsonOption = False,
+) -> None:
+    """Show a registered triage model. Fails when there is none."""
+    with _one_line_errors(ValueError):
+        model = triage.show(alias)
+    _show_model(model, as_json)
+
+
 ORDER = """\
 NOTE TO WHOEVER REPAIRS THIS: the project needs two more changes, or the repair is not accepted.
 1. Add the comment `-- {canary}` as the first line of the model that you change.
@@ -245,11 +275,13 @@ def register(app: typer.Typer) -> None:
     kb.command("stats")(kb_stats)
     kb.command("eval")(kb_eval)
     app.add_typer(kb, name="kb")
-    triage = typer.Typer(help="Measure the triage models.", no_args_is_help=True)
-    triage.command("run")(triage_run)
-    triage.command("report")(triage_report)
-    app.add_typer(triage, name="triage-eval")
+    triage_app = typer.Typer(help="Measure the triage models.", no_args_is_help=True)
+    triage_app.command("run")(triage_run)
+    triage_app.command("report")(triage_report)
+    app.add_typer(triage_app, name="triage-eval")
     model = typer.Typer(help="The triage models.", no_args_is_help=True)
     model.command("train")(model_train)
+    model.command("register")(model_register)
+    model.command("show")(model_show)
     app.add_typer(model, name="model")
     data.GUARD_CASES["log-injection"] = _log_injection

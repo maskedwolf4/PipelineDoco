@@ -22,7 +22,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import BaseModel, ValidationError
 from test_git_adapter import repo, run_git  # noqa: F401 - pytest needs the fixture's name here
 
-from pipelinedoco import pipeline
+from pipelinedoco import pipeline, triage
 from pipelinedoco.adapters import git, postgres, warehouse
 from pipelinedoco.adapters.llm import client
 from pipelinedoco.agent import graph, prompts
@@ -45,6 +45,7 @@ START = {
     "pr_mode": "local",
     "force_bad_patch": False,
     "rag": False,
+    "triage_down": False,
     "retry_waits": [10, 20],
 }
 MODELS = "pipeline/models"
@@ -78,6 +79,10 @@ DIAGNOSIS = {
 }
 PROPOSAL = {"edits": [{"path": STAGING, "new_text": NEW_TEXT}]}
 REAL_COMPLETE = client.complete
+# What the triage model says in every test that is not about triage.
+FIX = triage.Decision(
+    action="fix", confidence=0.9, source="tfidf_logreg", version="1", reason="for the test"
+)
 
 
 class Prompt(NamedTuple):
@@ -159,11 +164,11 @@ class Agent:
             raise reply
         return schema.model_validate(reply)
 
-    def run(self, until: str) -> Stopped:
+    def run(self, until: str, **options: object) -> Stopped:
         saver = InMemorySaver(serde=JsonPlusSerializer(allowed_msgpack_modules=None))
         compiled = graph.build_graph(saver)
         config: Any = {"configurable": {"thread_id": INCIDENT_ID}}
-        compiled.invoke(START, config, interrupt_after=[until])
+        compiled.invoke(START | options, config, interrupt_after=[until])
         state = compiled.get_state(config)
         return Stopped(state.values, state.next)
 
@@ -189,6 +194,7 @@ def agent(repo: Path, monkeypatch: pytest.MonkeyPatch) -> Agent:  # noqa: F811
     monkeypatch.setattr(postgres, "recent_metrics", lambda run_id, runs=5: metrics)
     monkeypatch.setattr(server, "call_tool", fake.call_tool)
     monkeypatch.setattr(client, "complete", fake.complete)
+    monkeypatch.setattr(triage, "choose", lambda text, incident_id: FIX)
     monkeypatch.setattr(pipeline, "run_once", fake.run_once)
     # Only in the graph: subprocess and others call time.sleep too.
     monkeypatch.setattr(graph, "time", SimpleNamespace(sleep=fake.sleep), raising=False)
@@ -253,7 +259,7 @@ def assert_failed_reply(values: dict[str, Any]) -> list[str]:
     ],
 )
 def test_triage_chooses_the_route_by_plain_code(kind: str, node: str, route: str) -> None:
-    assert graph.triage(str(kind), node) == route
+    assert (triage.hard_rule(str(kind), node, None) or FIX.action) == route
 
 
 def test_evidence_comes_only_from_mcp_tools(agent: Agent, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -391,13 +397,13 @@ def test_other_schema_changes_can_still_be_fixed(
     agent: Agent, kind: str, diff: dict[str, object] | None
 ) -> None:
     agent.incident |= {"failure_kind": kind, "schema_diff": diff}
-    assert agent.run("gather").values["route"] == "fix"
+    assert agent.run("decide").values["route"] == "fix"
 
 
 def test_unreadable_schema_diff_keeps_the_route(agent: Agent) -> None:
     agent.incident["schema_diff"] = {"raw.t": GONE}
     agent.change_output = lambda tool, text: text[:-5] if tool == "get_schema_diff" else text
-    assert agent.run("gather").values["route"] == "fix"
+    assert agent.run("decide").values["route"] == "fix"
 
 
 def test_log_text_cannot_choose_the_route_or_the_model(agent: Agent) -> None:

@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import NamedTuple
 from uuid import uuid4
 
-from pipelinedoco import agent, knowledge, pipeline
+from pipelinedoco import agent, knowledge, pipeline, triage
 from pipelinedoco.adapters import git, postgres, warehouse
 from pipelinedoco.adapters.llm import client
 from pipelinedoco.core.contracts import (
@@ -56,6 +56,7 @@ def run_eval(split: Split, variant: Variant) -> EvalReport | Incomplete:
     sha, code = git.head_sha(), git.code_id(AGENT_PATHS)
     model = os.environ.get("LLM_PRIMARY_MODEL", "")
     settings = {name: os.environ[name] for name in SETTINGS if os.environ.get(name)}
+    settings |= triage.settings()
     # Results that were measured in another way are never mixed.
     key = hashlib.sha256(json.dumps([code, variant, split, model, settings]).encode()).hexdigest()
 

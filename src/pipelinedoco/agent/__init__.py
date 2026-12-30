@@ -1,7 +1,7 @@
 """The healing agent. `heal` is its only entry point."""
 
 import os
-from typing import cast
+from typing import Any, cast
 
 from langchain_core.runnables import RunnableConfig
 
@@ -9,6 +9,7 @@ from pipelinedoco.adapters import postgres
 from pipelinedoco.adapters.llm import client, tracing
 from pipelinedoco.agent import graph
 from pipelinedoco.core.contracts import Evidence, HealResult, Outcome, PrMode
+from pipelinedoco.triage import min_confidence
 
 
 def heal(
@@ -17,6 +18,7 @@ def heal(
     pr_mode: PrMode = "local",
     force_bad_patch: bool = False,
     rag: bool = True,
+    triage_down: bool = False,
 ) -> HealResult:
     """Take an incident to a tested pull request or to an escalation.
 
@@ -28,12 +30,14 @@ def heal(
     with postgres.heal_lock(incident_id):
         if done := postgres.heal_result(incident_id):
             return done
+        min_confidence()  # a wrong setting stops here, and not after the first steps
         start: graph.State = {
             "incident_id": incident_id,
             "pr_mode": pr_mode,
             "llm_mode": client.mode(),
             "force_bad_patch": force_bad_patch,
             "rag": rag,
+            "triage_down": triage_down,
             "max_attempts": _max_attempts(),
             "retry_waits": _retry_waits(),
         }
@@ -58,9 +62,17 @@ def heal(
 
 def evidence(incident_id: str) -> list[Evidence]:
     """What the agent was shown about an incident that it has healed."""
+    return [Evidence.model_validate(item) for item in _saved(incident_id)["evidence"]]
+
+
+def triage(incident_id: str) -> dict[str, Any] | None:
+    """Who chose the first route of a healing, and why. None for one from before Phase 4."""
+    return _saved(incident_id).get("triage")
+
+
+def _saved(incident_id: str) -> dict[str, Any]:
     with graph.checkpointer() as saver:
-        state = graph.build_graph(saver).get_state(_config(incident_id)).values
-    return [Evidence.model_validate(item) for item in state["evidence"]]
+        return graph.build_graph(saver).get_state(_config(incident_id)).values
 
 
 def _config(incident_id: str) -> RunnableConfig:
