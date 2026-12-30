@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help check phase-check up down eval-smoke eval-dev eval-holdout
+.PHONY: help check phase-check up down app eval-smoke eval-dev eval-holdout
 
 help: ## Show this list
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "%-14s %s\n", $$1, $$2}'
@@ -19,6 +19,9 @@ up: ## Start local services
 
 down: ## Stop local services
 	docker compose down
+
+app: ## API and worker on this machine, Ctrl-C stops both
+	@trap 'kill 0' EXIT; uv run --no-sync doco worker & uv run --no-sync doco serve & wait
 
 eval-smoke: ## 5 dev cases with the live LLM
 	LLM_MODE=live uv run doco eval --split dev --smoke
