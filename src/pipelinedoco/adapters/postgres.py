@@ -1,9 +1,9 @@
-"""The run store: runs, metrics, schemas, incidents and how they were healed."""
+"""The run store: runs, metrics, schemas, incidents, how they were healed and the demo's jobs."""
 
 import os
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import psycopg
@@ -14,6 +14,9 @@ from pipelinedoco.core.contracts import (
     Diagnosis,
     HealResult,
     Incident,
+    IncidentRow,
+    Job,
+    JobKind,
     LlmUsage,
     Metric,
     Outcome,
@@ -55,6 +58,15 @@ create table if not exists heal_results (
   validation text not null, attempts int not null, cost_usd double precision not null,
   confidence double precision, pr_url text, pr_mode text not null, llm_mode text not null,
   finished_at timestamptz not null);
+create table if not exists jobs (
+  id text primary key, user_id text not null,
+  kind text not null check (kind in ('break','heal')),
+  fault text, seed int, incident_id text references incidents(id),
+  mock boolean not null default false, replay boolean not null default false,
+  state text not null check (state in ('queued','running','done','failed')),
+  tries int not null default 0, worker_pid int, error text,
+  created_at timestamptz not null, finished_at timestamptz);
+create index if not exists jobs_user on jobs(user_id, created_at);
 """
 
 INCIDENT_STATUS = {
@@ -64,6 +76,21 @@ INCIDENT_STATUS = {
     Outcome.ESCALATED: "escalated",
 }
 
+JOBS_PER_HOUR = 6  # for each user
+MAX_UNFINISHED_JOBS = 100  # of all users together
+JOB_COLUMNS = "id, kind, incident_id, state, replay, error"
+
+_with_tables: set[str] = set()  # the URLs whose tables this process has created
+
+
+class JobRefused(Exception):
+    """This user, or everyone, has to wait. `retry_after` is in seconds."""
+
+    def __init__(self, reason: str, retry_after: int) -> None:
+        super().__init__(reason)
+        self.reason = reason
+        self.retry_after = retry_after
+
 
 def connect() -> psycopg.Connection:
     """A new connection, with the tables in place. Use it in a `with` block, which closes it."""
@@ -71,9 +98,18 @@ def connect() -> psycopg.Connection:
     if not url:
         raise psycopg.OperationalError("POSTGRES_URL is not set, see .env.example")
     con = psycopg.connect(url, connect_timeout=5)
-    con.execute(TABLES)
-    con.commit()
+    if url not in _with_tables:
+        with con.transaction():
+            # Two processes that create the same table at once would fail.
+            _lock_transaction(con, "tables")
+            con.execute(TABLES)
+        _with_tables.add(url)
     return con
+
+
+def _lock_transaction(con: psycopg.Connection, key: str) -> None:
+    """Wait for this key, and keep it until the transaction ends."""
+    con.execute("select pg_advisory_xact_lock(hashtextextended(%s, 0))", [key])
 
 
 def last_healthy_snapshots(target: Target) -> list[SchemaSnapshot] | None:
@@ -139,9 +175,15 @@ def _insert_incident(con: psycopg.Connection, incident: Incident) -> None:
 
 
 def latest_incident() -> dict[str, object] | None:
-    """The newest incident as stored, or None when there is none yet."""
+    """The newest incident as stored, or None. Those of the demo's visitors do not count."""
     with connect() as con, con.cursor(row_factory=dict_row) as cur:
-        return cur.execute("select * from incidents order by created_at desc limit 1").fetchone()
+        return cur.execute(
+            """
+            select * from incidents where not exists (
+              select 1 from jobs where jobs.incident_id = incidents.id)
+            order by created_at desc limit 1
+            """
+        ).fetchone()
 
 
 def incident(incident_id: str) -> dict[str, object] | None:
@@ -334,13 +376,200 @@ def heal_result(incident_id: str) -> HealResult | None:
         ).fetchone()
 
 
-@contextmanager
-def heal_lock(incident_id: str) -> Iterator[None]:
-    """Wait until no other process heals this incident, then keep it that way."""
+def add_break_job(user: str, fault: str, seed: int) -> Job:
+    """Queue a break of the demo pipeline. Raises JobRefused."""
     with connect() as con:
-        con.autocommit = True  # an open transaction would hold back vacuum for the whole healing
-        con.execute("select pg_advisory_lock(hashtextextended(%s, 0))", [incident_id])
+        _lock_transaction(con, f"jobs:{user}")
+        _check_limits(con, user)
+        return _insert_job(con, user, "break", fault=fault, seed=seed)
+
+
+def add_heal_job(user: str, incident_id: str, *, mock: bool = False) -> Job | None:
+    """Queue a healing, or return the one that exists. None when the incident is not the user's.
+
+    `mock` is for the smoke command, never for a request. Raises JobRefused.
+    """
+    with connect() as con:
+        _lock_transaction(con, f"jobs:{user}")
+        if not _owned_incident(con, user, incident_id):
+            return None
+        with con.cursor(row_factory=class_row(Job)) as cur:
+            existing = cur.execute(
+                f"""
+                select {JOB_COLUMNS} from jobs
+                where kind = 'heal' and incident_id = %s and state <> 'failed' and not replay
+                """,  # noqa: S608 - a constant
+                [incident_id],
+            ).fetchone()
+        if existing:
+            return existing
+        _check_limits(con, user)
+        return _insert_job(con, user, "heal", incident_id=incident_id, mock=mock)
+
+
+def _check_limits(con: psycopg.Connection, user: str) -> None:
+    now = datetime.now(UTC)
+    # shortcut: the lock is per user, so requests at the same moment can pass the limit for all by
+    # a few. Take one lock for everyone if that ever matters
+    [(own, everyone)] = con.execute(
+        """
+        select count(*) filter (where user_id = %s), count(*) from jobs
+        where state in ('queued', 'running')
+        """,
+        [user],
+    ).fetchall()
+    if own:
+        raise JobRefused("Your last job is still running", 10)
+    if everyone >= MAX_UNFINISHED_JOBS:
+        raise JobRefused("Too many jobs are waiting", 60)
+    recent = con.execute(
+        "select created_at from jobs where user_id = %s and created_at > %s order by created_at",
+        [user, now - timedelta(hours=1)],
+    ).fetchall()
+    if len(recent) >= JOBS_PER_HOUR:
+        free_at = recent[-JOBS_PER_HOUR][0] + timedelta(hours=1)
+        raise JobRefused(
+            f"Only {JOBS_PER_HOUR} jobs an hour are allowed",
+            int((free_at - now).total_seconds()) + 1,
+        )
+
+
+def _insert_job(
+    con: psycopg.Connection,
+    user: str,
+    kind: JobKind,
+    *,
+    fault: str | None = None,
+    seed: int | None = None,
+    incident_id: str | None = None,
+    mock: bool = False,
+) -> Job:
+    with con.cursor(row_factory=class_row(Job)) as cur:
+        [job] = cur.execute(
+            f"""
+            insert into jobs (id, user_id, kind, fault, seed, incident_id, mock, state, created_at)
+            values (%s, %s, %s, %s, %s, %s, %s, 'queued', %s) returning {JOB_COLUMNS}
+            """,  # noqa: S608 - a constant
+            [str(uuid4()), user, kind, fault, seed, incident_id, mock, datetime.now(UTC)],
+        ).fetchall()
+    return job
+
+
+def start_job(job_id: str, pid: int) -> dict[str, object] | None:
+    """Count one more try. Returns the whole row, or None when the job is finished or unknown."""
+    with connect() as con, con.cursor(row_factory=dict_row) as cur:
+        return cur.execute(
+            """
+            update jobs set state = 'running', tries = tries + 1, worker_pid = %s
+            where id = %s and state in ('queued', 'running') returning *
+            """,
+            [pid, job_id],
+        ).fetchone()
+
+
+def finish_job(
+    job_id: str,
+    *,
+    incident_id: str | None = None,
+    replay: bool = False,
+    error: str | None = None,
+) -> None:
+    """End a job: failed with an error, done without. A finished job stays as it is."""
+    with connect() as con:
+        con.execute(
+            """
+            update jobs set state = %s, error = %s, replay = %s, finished_at = %s,
+              incident_id = coalesce(%s, incident_id)
+            where id = %s and state in ('queued', 'running')
+            """,
+            [
+                "done" if error is None else "failed",
+                error,
+                replay,
+                datetime.now(UTC),
+                incident_id,
+                job_id,
+            ],
+        )
+
+
+def unfinished_jobs() -> list[str]:
+    """The IDs of all users' unfinished jobs, oldest first."""
+    with connect() as con:
+        rows = con.execute(
+            "select id from jobs where state in ('queued', 'running') order by created_at"
+        ).fetchall()
+    return [job_id for (job_id,) in rows]
+
+
+def job(user: str, job_id: str) -> Job | None:
+    """The user's job. None for an unknown one, and for one of somebody else."""
+    with connect() as con, con.cursor(row_factory=class_row(Job)) as cur:
+        return cur.execute(
+            f"select {JOB_COLUMNS} from jobs where id = %s and user_id = %s",  # noqa: S608 - a constant
+            [job_id, user],
+        ).fetchone()
+
+
+def user_incidents(user: str) -> list[IncidentRow]:
+    """The incidents that the user's own breaks caused, newest first."""
+    with connect() as con, con.cursor(row_factory=class_row(IncidentRow)) as cur:
+        return cur.execute(
+            """
+            select i.id, i.failure_kind, i.failed_node, i.status, i.created_at, r.outcome
+            from jobs j join incidents i on i.id = j.incident_id
+            left join heal_results r on r.incident_id = i.id
+            where j.user_id = %s and j.kind = 'break' order by i.created_at desc
+            """,
+            [user],
+        ).fetchall()
+
+
+def user_incident(user: str, incident_id: str) -> dict[str, object] | None:
+    """The user's incident as stored. None for an unknown one, and for one of somebody else."""
+    with connect() as con:
+        return _owned_incident(con, user, incident_id)
+
+
+def _owned_incident(
+    con: psycopg.Connection, user: str, incident_id: str
+) -> dict[str, object] | None:
+    with con.cursor(row_factory=dict_row) as cur:
+        return cur.execute(
+            """
+            select i.* from incidents i join jobs j on j.incident_id = i.id
+            where i.id = %s and j.user_id = %s and j.kind = 'break'
+            """,
+            [incident_id, user],
+        ).fetchone()
+
+
+@contextmanager
+def lock(key: str) -> Iterator[None]:
+    """Wait until no other process holds this key, then hold it. A killed process frees it."""
+    with connect() as con:
+        con.autocommit = True  # an open transaction would hold back vacuum for all that time
+        con.execute("select pg_advisory_lock(hashtextextended(%s, 0))", [key])
         try:
             yield
         finally:
-            con.execute("select pg_advisory_unlock(hashtextextended(%s, 0))", [incident_id])
+            _unlock(con, key)
+
+
+@contextmanager
+def try_lock(key: str) -> Iterator[bool]:
+    """Like `lock`, but it does not wait: False when another process holds the key."""
+    with connect() as con:
+        con.autocommit = True
+        [(held,)] = con.execute(
+            "select pg_try_advisory_lock(hashtextextended(%s, 0))", [key]
+        ).fetchall()
+        try:
+            yield held
+        finally:
+            if held:
+                _unlock(con, key)
+
+
+def _unlock(con: psycopg.Connection, key: str) -> None:
+    con.execute("select pg_advisory_unlock(hashtextextended(%s, 0))", [key])

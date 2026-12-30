@@ -4,11 +4,12 @@ import os
 from typing import Any, cast
 
 from langchain_core.runnables import RunnableConfig
+from langgraph.graph import START
 
 from pipelinedoco.adapters import postgres
 from pipelinedoco.adapters.llm import client, tracing
 from pipelinedoco.agent import graph
-from pipelinedoco.core.contracts import Evidence, HealResult, Outcome, PrMode
+from pipelinedoco.core.contracts import Evidence, HealResult, HealStep, Outcome, PrMode
 from pipelinedoco.triage import min_confidence
 
 
@@ -27,7 +28,7 @@ def heal(
     """
     if postgres.incident(incident_id) is None:
         raise ValueError(f"There is no incident {incident_id}")
-    with postgres.heal_lock(incident_id):
+    with postgres.lock(incident_id):
         if done := postgres.heal_result(incident_id):
             return done
         min_confidence()  # a wrong setting stops here, and not after the first steps
@@ -68,6 +69,28 @@ def evidence(incident_id: str) -> list[Evidence]:
 def triage(incident_id: str) -> dict[str, Any] | None:
     """Who chose the first route of a healing, and why. None for one from before Phase 4."""
     return _saved(incident_id).get("triage")
+
+
+def progress(incident_id: str) -> tuple[list[HealStep], list[Evidence]]:
+    """Every step that a healing has started, and its evidence so far. Works while it runs."""
+    with graph.checkpointer() as saver:
+        history = list(graph.build_graph(saver).get_state_history(_config(incident_id)))
+    # A checkpoint is saved when a step ends, and names the one that starts then.
+    started = [saved for saved in reversed(history) if saved.next and saved.next != (START,)]
+    steps = [
+        HealStep.model_validate(
+            {
+                "seq": seq,
+                "node": saved.next[0],
+                # The diagnosis raises the number, but only when it ends.
+                "attempt": saved.values.get("attempt", 0) + (saved.next[0] == "diagnose"),
+                "at": saved.created_at,
+            }
+        )
+        for seq, saved in enumerate(started)
+    ]
+    found = history[0].values.get("evidence", []) if history else []
+    return steps, [Evidence.model_validate(item) for item in found]
 
 
 def _saved(incident_id: str) -> dict[str, Any]:

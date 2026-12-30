@@ -205,11 +205,12 @@ def _call(
     schema: type[BaseModel],
     incident_id: str | None,
 ) -> _Reply:
-    """One paid call: refused when its worst case does not fit the budget, recorded otherwise."""
+    """One paid call: refused when its worst case does not fit the budget, recorded otherwise.
+
+    Hold the budget lock, or two processes could both spend what is left.
+    """
     limits = _amount("MAX_COST_PER_INCIDENT_USD"), _amount("DAILY_LLM_BUDGET_USD")
     worst_case = math.ceil(len(system + user) / CHARACTERS_PER_TOKEN), MAX_OUTPUT_TOKENS
-    # shortcut: two workers can both pass this check before either saves its cost, take a lock
-    # around check and call when phase 5 runs several workers
     for name, spent, limit in zip(
         ("incident", "day"), postgres.llm_spend(incident_id), limits, strict=True
     ):
@@ -272,7 +273,8 @@ def complete[T: BaseModel](
     errors = []
     for model in models:
         try:
-            reply = _call(model, step, system, user, schema, incident_id)
+            with postgres.lock("llm-budget"):
+                reply = _call(model, step, system, user, schema, incident_id)
             break
         except _Unavailable as exc:
             errors.append(str(exc))

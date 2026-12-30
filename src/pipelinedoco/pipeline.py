@@ -1,7 +1,9 @@
 """One pipeline run from landing files to a stored verdict. The CLI, the eval and a retry use it."""
 
+import shutil
 import subprocess
 from datetime import UTC, datetime
+from pathlib import Path
 from uuid import uuid4
 
 from pipelinedoco import detector
@@ -63,3 +65,29 @@ def reset_all() -> Run:
         (warehouse.doco_home() / name).unlink(missing_ok=True)
     run, _ = run_once()
     return run
+
+
+def start_from(clean: Path) -> None:
+    """Restore the landing files, copy this clean warehouse and record a healthy run of it.
+
+    The fresh baseline keeps anything of the last run from showing up as a change in the next one.
+    """
+    warehouse.restore_landing()
+    db_path = warehouse.doco_home() / "warehouse.duckdb"
+    # Deleted, not overwritten: a process of the last run may still hold a lock on the old file.
+    for path in (db_path, db_path.with_name("warehouse.duckdb.wal")):
+        path.unlink(missing_ok=True)
+    shutil.copyfile(clean, db_path)
+
+    now = datetime.now(UTC)
+    run = Run(
+        id=str(uuid4()),
+        target="duckdb",
+        started_at=now,
+        finished_at=now,
+        status=RunStatus.HEALTHY,
+        git_sha=_git_sha(),
+    )
+    snapshots = warehouse.landing_schemas(run.id)
+    metrics = warehouse.collect_metrics(clean, run.id)
+    postgres.save_run(RunOutput(run=run, snapshots=snapshots, metrics=metrics, failures=[]), None)

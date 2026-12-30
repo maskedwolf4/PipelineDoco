@@ -12,7 +12,6 @@ from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import NamedTuple
-from uuid import uuid4
 
 from pipelinedoco import agent, knowledge, pipeline, triage
 from pipelinedoco.adapters import git, postgres, warehouse
@@ -23,8 +22,6 @@ from pipelinedoco.core.contracts import (
     Evidence,
     LlmUsage,
     Outcome,
-    Run,
-    RunOutput,
     RunStatus,
     Split,
     ValidationResult,
@@ -160,14 +157,7 @@ def _clean_warehouse(home: Path) -> Path:
 
 def _run_case(case: Case, variant: Variant, clean: Path) -> CaseResult:
     fault, seed = case
-    db_path = warehouse.doco_home() / "warehouse.duckdb"
-    warehouse.restore_landing()
-    # Deleted, not overwritten: a process of the last case may still hold a lock on the old file.
-    for path in (db_path, db_path.with_name("warehouse.duckdb.wal")):
-        path.unlink(missing_ok=True)
-    shutil.copyfile(clean, db_path)
-    _save_healthy_run(clean)
-
+    pipeline.start_from(clean)
     applied = FAULTS[fault].apply(seed)
     _, incident = pipeline.run_once()
     outcome, seconds = None, None
@@ -206,22 +196,6 @@ def _run_case(case: Case, variant: Variant, clean: Path) -> CaseResult:
         seconds=seconds,
         finished_at=datetime.now(UTC),
     )
-
-
-def _save_healthy_run(clean: Path) -> None:
-    """A fresh baseline, so that nothing of the last case shows up as a change in this one."""
-    now = datetime.now(UTC)
-    run = Run(
-        id=str(uuid4()),
-        target="duckdb",
-        started_at=now,
-        finished_at=now,
-        status=RunStatus.HEALTHY,
-        git_sha=git.head_sha(),
-    )
-    snapshots = warehouse.landing_schemas(run.id)
-    metrics = warehouse.collect_metrics(clean, run.id)
-    postgres.save_run(RunOutput(run=run, snapshots=snapshots, metrics=metrics, failures=[]), None)
 
 
 def _validation(attempt: dict[str, object]) -> ValidationResult:

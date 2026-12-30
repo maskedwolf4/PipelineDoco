@@ -163,6 +163,7 @@ def world(monkeypatch: pytest.MonkeyPatch) -> World:
         httpx.HTTPTransport, "handle_request", lambda t, r: fake.handle_request(t, r)
     )
     monkeypatch.setattr(URLLib3Session, "send", lambda s, r: fake.send(s, r))
+    monkeypatch.setattr(postgres, "lock", lambda key: nullcontext())
     monkeypatch.setattr(postgres, "llm_spend", fake.llm_spend)
     monkeypatch.setattr(postgres, "save_llm_call", fake.save_llm_call)
 

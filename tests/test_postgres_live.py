@@ -422,23 +422,23 @@ def test_heal_result_round_trip(outcome: Outcome, status: str) -> None:
     assert (incident["status"], other["status"]) == (status, "open")
 
 
-def test_heal_lock_is_held_per_incident_and_released() -> None:
+def test_lock_is_held_per_key_and_released() -> None:
     # Advisory locks ignore schemas, so these names must not meet a real incident.
     held, free = f"test-{uuid.uuid4()}", f"test-{uuid.uuid4()}"
 
-    def is_locked(incident_id: str) -> bool:
+    def is_locked(key: str) -> bool:
         with postgres.connect() as con:
             row = con.execute(
-                "select pg_try_advisory_xact_lock(hashtextextended(%s, 0))", [incident_id]
+                "select pg_try_advisory_xact_lock(hashtextextended(%s, 0))", [key]
             ).fetchone()
         assert row is not None
         return not row[0]
 
-    with postgres.heal_lock(held), postgres.heal_lock(free):
+    with postgres.lock(held), postgres.lock(free):
         assert (is_locked(held), is_locked(free)) == (True, True)
     assert not is_locked(held)
 
-    with pytest.raises(RuntimeError, match="body failed"), postgres.heal_lock(held):
+    with pytest.raises(RuntimeError, match="body failed"), postgres.lock(held):
         assert (is_locked(held), is_locked(free)) == (True, False)
         raise RuntimeError("body failed")
     assert not is_locked(held)

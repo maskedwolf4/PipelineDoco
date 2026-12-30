@@ -58,6 +58,7 @@ from pipelinedoco.core.contracts import (
     Diagnosis,
     Evidence,
     HealResult,
+    HealStep,
     Incident,
     Metric,
     NodeResult,
@@ -173,9 +174,9 @@ class Store:
         return self.results.get(incident_id)
 
     @contextmanager
-    def heal_lock(self, incident_id: str) -> Iterator[None]:
+    def lock(self, key: str) -> Iterator[None]:
         assert self.locked is None
-        self.locked = incident_id
+        self.locked = key
         try:
             yield
         finally:
@@ -217,7 +218,7 @@ def store(healing: Healing, monkeypatch: pytest.MonkeyPatch) -> Store:
         "attempts",
         "save_heal_result",
         "heal_result",
-        "heal_lock",
+        "lock",
     ):
         monkeypatch.setattr(postgres, name, getattr(fake, name))
     monkeypatch.setattr(graph, "checkpointer", fake.checkpointer)
@@ -265,6 +266,35 @@ def test_valid_patch_opens_one_pull_request(healing: Healing, store: Store) -> N
     # The owner's work stays as it was.
     assert checkout(healing.repo) == before
     assert leftovers(healing.repo) == (0, [])
+
+
+def test_progress_shows_the_running_step(healing: Healing, store: Store) -> None:
+    assert agent_package.progress(INCIDENT_ID) == ([], [])
+    seen: list[tuple[list[HealStep], list[Evidence]]] = []
+
+    def reply(prompt: str) -> dict[str, object]:
+        seen.append(agent_package.progress(INCIDENT_ID))
+        return NO_EDITS if len(seen) == 1 else PROPOSAL
+
+    healing.agent.replies["propose"] = reply
+    healing.heal()
+    steps, evidence = agent_package.progress(INCIDENT_ID)
+
+    first = [("gather", 0), ("decide", 0), ("diagnose", 1), ("propose", 1)]
+    second = [("validate", 1), ("diagnose", 2), ("propose", 2)]
+    shown = [[(step.node, step.attempt) for step in found] for found, _ in seen]
+    assert shown == [first, first + second]
+    assert [(step.node, step.attempt) for step in steps] == [
+        *first,
+        *second,
+        ("validate", 2),
+        ("open_pr", 2),
+    ]
+    assert [step.seq for step in steps] == list(range(9))
+    assert steps[:7] == seen[1][0], "a step that was shown has changed"
+    assert steps == sorted(steps, key=lambda step: step.at)
+    assert evidence == seen[0][1] == agent_package.evidence(INCIDENT_ID)
+    assert evidence
 
 
 def test_opener_gets_what_was_tested(healing: Healing, store: Store) -> None:
@@ -1180,7 +1210,7 @@ from pipelinedoco.adapters import postgres
 from pipelinedoco.core.contracts import HealResult
 
 result = HealResult.model_validate_json(sys.argv[1])
-with postgres.heal_lock(result.incident_id):
+with postgres.lock(result.incident_id):
     print("locked", flush=True)
     sys.stdin.read()
     postgres.save_heal_result(result)
@@ -1235,9 +1265,13 @@ class TestLive:
         opened_before = run_git(healing.repo, "for-each-ref", "refs/heads/doco")
         assert bool(opened_before) == (when == "after")
         gathered = len(healing.agent.calls)
+        steps, _ = agent_package.progress(INCIDENT_ID)
+        assert [step.seq for step in steps] == list(range(len(steps)))
+        assert steps[-1].node == ("open_pr" if when == "after" else "validate")
 
         result = healing.heal()
 
+        assert agent_package.progress(INCIDENT_ID)[0][: len(steps)] == steps
         assert (result.outcome, result.attempts) == (Outcome.PR_OPENED, 1)
         assert healing.steps() == ["diagnose", "propose"], "a paid call was made twice"
         assert len(healing.agent.calls) == gathered

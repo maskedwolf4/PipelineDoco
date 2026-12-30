@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 import subprocess
 import sys
+from contextlib import nullcontext
 
 import pytest
 
@@ -91,6 +92,7 @@ def live(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str]]:
     }.items():
         monkeypatch.setenv(name, value)
     monkeypatch.delenv("LLM_FALLBACK_MODEL", raising=False)
+    monkeypatch.setattr(postgres, "lock", lambda key: nullcontext())
     monkeypatch.setattr(postgres, "llm_spend", lambda incident_id: (0.0, 0.0))
     monkeypatch.setattr(postgres, "save_llm_call", lambda **call: None)
     sent: list[tuple[str, str]] = []
