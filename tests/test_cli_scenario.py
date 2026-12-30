@@ -152,10 +152,15 @@ class Healer:
         )
 
     def heal(
-        self, incident_id: str, *, pr_mode: PrMode = "local", force_bad_patch: bool = False
+        self,
+        incident_id: str,
+        *,
+        pr_mode: PrMode = "local",
+        force_bad_patch: bool = False,
+        triage_down: bool = False,
     ) -> HealResult:
         assert type(incident_id) is str
-        self.recorder.calls.append(f"heal {incident_id} {pr_mode} {force_bad_patch}")
+        self.recorder.calls.append(f"heal {incident_id} {pr_mode} {force_bad_patch} {triage_down}")
         return self.result
 
 
@@ -163,6 +168,7 @@ class Healer:
 def healer(recorder: Recorder, monkeypatch: pytest.MonkeyPatch) -> Healer:
     fake = Healer(recorder)
     monkeypatch.setattr(agent, "heal", fake.heal)
+    monkeypatch.setattr(agent, "triage", lambda incident_id: {"source": f"for {incident_id}"})
     return fake
 
 
@@ -178,17 +184,19 @@ def test_scenario_heal_merges_the_result(healer: Healer) -> None:
         "seed": 3,
         "incident_raised": True,
         "failure_kind": "model_error",
+        "triage": {"source": "for incident-1"},
     } | healer.result.model_dump(mode="json")
 
 
 @pytest.mark.parametrize(
     ("options", "passed_on"),
     [
-        ([], "local False"),
-        (["--pr-mode", "github"], "github False"),
-        (["--pr-mode", "local", "--force-bad-patch"], "local True"),
+        ([], "local False False"),
+        (["--pr-mode", "github"], "github False False"),
+        (["--pr-mode", "local", "--force-bad-patch"], "local True False"),
+        (["--triage-down"], "local False True"),
     ],
-    ids=["defaults", "github", "bad-patch"],
+    ids=["defaults", "github", "bad-patch", "triage-down"],
 )
 def test_heal_receives_only_the_incident_id(
     recorder: Recorder, healer: Healer, options: list[str], passed_on: str
@@ -214,8 +222,8 @@ def test_scenario_heal_without_an_incident_heals_nothing(
 
 @pytest.mark.parametrize(
     "options",
-    [["--force-bad-patch"], ["--pr-mode", "github"], ["--pr-mode", "local"]],
-    ids=["bad-patch", "github", "local"],
+    [["--force-bad-patch"], ["--triage-down"], ["--pr-mode", "github"], ["--pr-mode", "local"]],
+    ids=["bad-patch", "triage-down", "github", "local"],
 )
 def test_heal_options_need_heal(recorder: Recorder, healer: Healer, options: list[str]) -> None:
     result = CliRunner().invoke(app, [*SCENARIO, *options])

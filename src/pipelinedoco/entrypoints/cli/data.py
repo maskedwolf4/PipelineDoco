@@ -7,7 +7,7 @@ import re
 import subprocess
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from typing import Annotated
+from typing import Annotated, Literal
 
 import duckdb
 import psycopg
@@ -108,12 +108,18 @@ def scenario(
     force_bad_patch: Annotated[
         bool, typer.Option("--force-bad-patch", help="Replace the agent's patch with a broken one.")
     ] = False,
+    triage_down: Annotated[
+        bool, typer.Option("--triage-down", help="Make the registry of triage models unreachable.")
+    ] = False,
     as_json: JsonOption = False,
 ) -> None:
     """Reset, inject one fault, run and optionally heal. The fault stays in place."""
     chosen = _find_fault(fault)
-    if not heal and (pr_mode or force_bad_patch):
-        typer.echo("--pr-mode and --force-bad-patch work only together with --heal", err=True)
+    if not heal and (pr_mode or force_bad_patch or triage_down):
+        typer.echo(
+            "--pr-mode, --force-bad-patch and --triage-down work only together with --heal",
+            err=True,
+        )
         raise typer.Exit(1)
     with _one_line_errors():
         _require_healthy(reset_all())
@@ -137,9 +143,13 @@ def scenario(
         with _one_line_errors(LlmError, ValueError):  # a wrong setting in .env
             # Only the ID: the agent must find out by itself what broke.
             healed = agent.heal(
-                incident.id, pr_mode=pr_mode or "local", force_bad_patch=force_bad_patch
+                incident.id,
+                pr_mode=pr_mode or "local",
+                force_bad_patch=force_bad_patch,
+                triage_down=triage_down,
             )
-        result |= healed.model_dump(mode="json")
+            decision = agent.triage(incident.id)
+        result |= healed.model_dump(mode="json") | {"triage": decision}
     _show(result, as_json)
 
 
@@ -354,9 +364,29 @@ def dataset_stats(as_json: JsonOption = False) -> None:
         raise typer.Exit(1)
 
 
+drift_app = typer.Typer(no_args_is_help=True, help="Do new incidents still look like the known?")
+
+
+@drift_app.command("check")
+def drift_check(
+    simulate: Annotated[
+        Literal["none", "shifted"] | None,
+        typer.Option(help="Check examples of the triage dataset, not the newest incidents."),
+    ] = None,
+    as_json: JsonOption = False,
+) -> None:
+    """Compare 50 incidents with the training data. Drift is an answer, so the exit code is 0."""
+    from pipelinedoco import drift
+
+    with _one_line_errors(ValueError):
+        result = drift.check(simulate)
+    _show(result, as_json)
+
+
 def register(app: typer.Typer) -> None:
     """Add this area's commands to the doco app."""
     app.add_typer(dataset_app, name="dataset")
+    app.add_typer(drift_app, name="drift")
     app.command()(reset)
     app.command()(run)
     app.command()(inject)

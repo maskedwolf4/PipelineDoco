@@ -30,9 +30,10 @@ import pytest
 import test_postgres_live
 from conftest import PIPELINE_DIR
 from pydantic import BaseModel
+from test_agent_graph import FIX
 from test_git_adapter import leftovers, refs, run_git
 
-from pipelinedoco import evaluation
+from pipelinedoco import evaluation, triage
 from pipelinedoco.adapters import dbt, git, postgres, warehouse
 from pipelinedoco.adapters.llm import client
 from pipelinedoco.core.contracts import CaseResult, EvalReport, Metric, NodeResult, Outcome, Variant
@@ -446,6 +447,8 @@ def stage(
         patch.setattr(client, "PROVIDERS", {"groq": lambda *args: stage.model(*args)})
         patch.setattr(client, "_groq_client", refuse)
         patch.setattr(client, "_bedrock_client", refuse)
+        # The copy has no registered champion, so every choice would be one more request.
+        patch.setattr(triage, "choose", lambda text, incident_id: FIX)
 
         def watched(fault: LandingFault) -> LandingFault:
             def change(seed: int) -> dict[str, str]:
